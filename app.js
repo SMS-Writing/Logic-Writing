@@ -17,7 +17,7 @@ const STEPS=[
  {t:'받은 의견에 답하기',s:'내가 검토받기 · 이해·판단·반영 계획',g:'Ⅲ. 동료와 주고받기',recv:true,goal:'동료와 교수자에게 받은 메모·종합 피드백·초고 검토마다 어떻게 이해했는지, 수용 여부와 이유, 어떻게 반영할지 답한다.'},
  {t:'수정개요 작성',s:'단락 이동·통합·추가·삭제',g:'Ⅳ. 고쳐 쓰기 설계',goal:'자기 점검·AI 조언·동료 피드백을 종합해, 수정 후 단락 배열과 요지로 새 글의 설계도를 만든다.'},
  {t:'학습 성찰과 제출',s:'판단 이유 정리',g:'Ⅳ. 고쳐 쓰기 설계',goal:'무엇을 왜 그렇게 고치기로 했는지 설명하고 학습 기록을 제출한다.'},
- {t:'조 모임',s:'3분 설명 · 메모를 말로 전하기 · 원문 토의',g:'Ⅲ. 동료와 주고받기',goal:'조원 앞에서 6단락 요약문을 바탕으로 3분 안에 내 글을 설명하고, 조원은 남긴 메모를 말로 전하며, 지정 동료와 원문에 대해 토의한다. 말로 새로 들은 의견은 메모로 남긴다.'}
+ {t:'조 모임',s:'1인 6분 · 설명 3분 · 메모 전달 1분 30초 · 토의 1분 30초',g:'Ⅲ. 동료와 주고받기',goal:'한 사람에 6분씩, 6단락 요약문을 바탕으로 3분 동안 내 글을 설명하고(메모 전달 1분 30초 · 토의 1분 30초), 조원은 남긴 메모를 말로 전하며, 지정 동료와 원문에 대해 토의한다. 말로 새로 들은 의견은 메모로 남긴다.'}
 ];
 const ORDER=[0,1,2,3,4,5,6,7,8,12,9,10,11];
 const nextOf=i=>ORDER[ORDER.indexOf(i)+1],prevOf=i=>ORDER[ORDER.indexOf(i)-1];
@@ -1416,17 +1416,24 @@ async function endorseToggle(kind,target,reviewer){
  else{const r=await db.from('endorsements').insert({teacher:ME.id,reviewer,kind,target:String(target)});if(r.error)return toast('저장 실패: '+r.error.message)}
  const en=await db.from('endorsements').select('*');TD.endorse=en.data||[];render()}
 /* ===== 조 모임 (3분 설명 · 말로 전하기 · 원문 토의) ===== */
-let MYC=[];const MEET_SEC=180;const TIMER={left:MEET_SEC,run:false,h:null};
+let MYC=[];const SEGS=[['🎤 발표자 설명',180],['💬 조원 메모 전달',90],['🗣 지정 동료 토의',90]];const MEET_SEC=SEGS[0][1];const TIMER={seg:0,left:SEGS[0][1],run:false,h:null};
 function meetOrder(){return GROUP?GROUP.filter(g=>g.student&&!g.absent):null}
 function tFmt(x){return Math.floor(x/60)+':'+String(x%60).padStart(2,'0')}
-function tPaint(){const e=$('#mtime');if(e){e.textContent=tFmt(TIMER.left);e.parentNode.classList.toggle('low',TIMER.left<=30);e.parentNode.classList.toggle('end',TIMER.left===0)}const b=$('#mtbtn');if(b)b.textContent=TIMER.run?'⏸ 멈춤':(TIMER.left===MEET_SEC?'▶ 3분 시작':'▶ 계속')}
-function tToggle(){if(TIMER.run){clearInterval(TIMER.h);TIMER.run=false}else{if(TIMER.left===0)TIMER.left=MEET_SEC;TIMER.run=true;TIMER.h=setInterval(()=>{TIMER.left=Math.max(0,TIMER.left-1);if(TIMER.left===0){clearInterval(TIMER.h);TIMER.run=false;try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch(e){}toast('⏰ 3분이 끝났습니다. 마무리해 주세요.')}tPaint()},1000)}tPaint()}
-function tReset(){clearInterval(TIMER.h);TIMER.run=false;TIMER.left=MEET_SEC;tPaint()}
+const segDone=()=>TIMER.seg>=SEGS.length;
+function tPaint(){const e=$('#mtime');if(e){e.textContent=segDone()?'끝':tFmt(TIMER.left);e.parentNode.classList.toggle('low',!segDone()&&TIMER.left<=20);e.parentNode.classList.toggle('end',segDone())}
+ const l=$('#mseg');if(l)l.textContent=segDone()?'✅ 이 발표자 끝 · 다음 발표자로':SEGS[TIMER.seg][0];
+ document.querySelectorAll('.msegs i').forEach((x,j)=>{x.className=j<TIMER.seg?'d':j===TIMER.seg?'c':''});
+ const b=$('#mtbtn');if(b)b.textContent=TIMER.run?'⏸ 멈춤':segDone()?'↺ 다시':(TIMER.seg===0&&TIMER.left===SEGS[0][1]?'▶ 시작 (6분)':'▶ 계속')}
+function tNext(auto){TIMER.seg++;if(segDone()){clearInterval(TIMER.h);TIMER.run=false;try{navigator.vibrate&&navigator.vibrate([300,150,300,150,300])}catch(e){}toast('⏰ 6분이 끝났습니다. 다음 발표자로 넘어가세요.')}
+ else{TIMER.left=SEGS[TIMER.seg][1];if(auto){try{navigator.vibrate&&navigator.vibrate([250,120,250])}catch(e){}toast('⏰ 다음: '+SEGS[TIMER.seg][0]+' ('+tFmt(TIMER.left)+')')}}tPaint()}
+function tToggle(){if(TIMER.run){clearInterval(TIMER.h);TIMER.run=false}else{if(segDone()){TIMER.seg=0;TIMER.left=SEGS[0][1]}TIMER.run=true;TIMER.h=setInterval(()=>{TIMER.left=Math.max(0,TIMER.left-1);if(TIMER.left===0)tNext(true);else tPaint()},1000)}tPaint()}
+function tSkip(){if(segDone())return;tNext(false)}
+function tReset(){clearInterval(TIMER.h);TIMER.run=false;TIMER.seg=0;TIMER.left=SEGS[0][1];tPaint()}
 function meetGo(k){const o=meetOrder();if(!o||!o.length)return;UI.mi=(k+o.length)%o.length;tReset();render();window.scrollTo(0,0)}
 const MEET_Q=['원문에서 요지와 가장 어긋난 단락은 어디였나요? 글쓴이는 그 단락에서 원래 무엇을 말하려 했나요?','내가 ‘가장 먼저 고칠 것’으로 꼽은 문제에 글쓴이도 동의하나요? 다르게 본다면 왜인가요?','단락 순서나 연결을 바꾼다면 어떤 순서가 좋을지 함께 정해 보세요.','근거가 약한 단락에 어떤 자료나 예시를 더하면 좋을지 같이 찾아보세요.'];
 function stepMeet(){
  const o=meetOrder();
- const top=head(12,`<p>조별로 모여 <b>화살표 순서대로</b> 한 사람씩 발표합니다. 발표자는 <b>6단락 요약문</b>을 보며 <b>3분 안에</b> 자기 글을 설명합니다. 다른 조원은 7단계에서 남긴 <b>메모를 말로</b> 전하고, <b>지정 동료</b>는 원문을 읽은 사람으로서 <b>더 길게 토의</b>합니다.</p><p>각자 폰에서 ◀ ▶로 지금 발표자를 맞추고, 타이머는 한 사람(발표자 또는 진행자)이 켜면 됩니다. 내 차례에 <b>말로 새로 들은 의견</b>은 맨 아래 칸에 바로 적어 두세요. 9단계와 수정개요에서 함께 봅니다.</p>`,true);
+ const top=head(12,`<p>조별로 모여 <b>화살표 순서대로</b> 한 사람씩 발표합니다. 한 사람에 <b>6분</b>입니다. ① 발표자가 <b>6단락 요약문</b>을 보며 <b>3분</b> 동안 설명 → ② 다른 조원이 7단계에서 남긴 <b>메모를 말로</b> 전하기 <b>1분 30초</b> → ③ <b>지정 동료</b>가 원문을 읽은 사람으로서 <b>토의 1분 30초</b>.</p><p>각자 폰에서 ◀ ▶로 지금 발표자를 맞추고, 타이머는 한 사람(발표자 또는 진행자)이 켜면 됩니다. 구간이 바뀔 때마다 진동과 알림으로 알려 줍니다. 내 차례에 <b>말로 새로 들은 의견</b>은 맨 아래 칸에 바로 적어 두세요. 9단계와 수정개요에서 함께 봅니다.</p>`,true);
  if(!o||o.length<1)return top+`<div class="notice w">조 편성 정보가 없습니다. 교수자의 안내에 따라 조별로 모여 진행하고, 아래 칸에 모임에서 들은 말을 적어 두세요.</div>`+meetNotesCard()+nextBtn(12);
  if(UI.mi===undefined){const me=o.findIndex(g=>g.student===ME.id);UI.mi=0;if(me<0)UI.mi=0}
  const k=Math.min(UI.mi,o.length-1),cur=o[k],pid=cur.student,isMe=pid===ME.id;
@@ -1437,13 +1444,15 @@ function stepMeet(){
  const rows=o.map((g,j)=>`<button class="mchip ${j===k?'on':''} ${g.student===ME.id?'me':''}" onclick="meetGo(${j})">${j+1}. ${esc(g.name)}${g.student===ME.id?' (나)':''}</button>`).join('<span class="parr">→</span>');
  const summary=D?`<div class="thesis"><small>중심 주장</small>${esc(D.thesis||'(미입력)')}</div>${(D.paras||[]).map((p,i)=>`<div class="mgist"><span class="n">${i+1}</span>${p.gist?esc(p.gist):'<i class="hint">요지 미작성</i>'}</div>`).join('')}`:'<div class="notice w">이 조원은 아직 요약문을 공개하지 않았습니다. 발표를 들으며 진행하세요.</div>';
  return top+`<div class="card meet"><div class="mhead"><b>${GROUP[0].grp}조 발표 순서</b><div class="mchips">${rows}<span class="parr">↩</span></div></div>
-  <div class="mtimer"><div class="mclock"><span id="mtime">${tFmt(TIMER.left)}</span></div><div class="row" style="gap:6px"><button class="btn p" id="mtbtn" onclick="tToggle()">${TIMER.run?'⏸ 멈춤':'▶ 3분 시작'}</button><button class="btn s" onclick="tReset()">↺ 처음부터</button></div>
+  <div class="mtimer"><div class="mtl"><div class="mseg" id="mseg">${segDone()?'✅ 이 발표자 끝 · 다음 발표자로':SEGS[TIMER.seg][0]}</div><div class="mclock"><span id="mtime">${segDone()?'끝':tFmt(TIMER.left)}</span></div>
+   <div class="msegs">${SEGS.map(([t,sec],j)=>`<i class="${j<TIMER.seg?'d':j===TIMER.seg?'c':''}"><b>${t.split(' ').slice(1).join(' ')}</b>${tFmt(sec)}</i>`).join('')}</div></div>
+   <div class="row" style="gap:6px"><button class="btn p" id="mtbtn" onclick="tToggle()">${TIMER.run?'⏸ 멈춤':'▶ 시작 (6분)'}</button><button class="btn s" onclick="tSkip()">⏭ 다음 구간</button><button class="btn s" onclick="tReset()">↺ 처음부터</button></div>
    <div class="row" style="gap:6px;margin-left:auto"><button class="btn s" onclick="meetGo(${k-1})">◀ 이전 발표자</button><button class="btn s p" onclick="meetGo(${k+1})">다음 발표자 ▶</button></div></div>
   <h3 style="margin:14px 0 4px">지금 발표: ${esc(cur.name)}${isMe?' (나)':''}</h3>
   <p class="hint" style="margin:0 0 10px">${rv?`이 사람의 지정 동료: <b>${esc(nameOf(rv))}</b>${rv===ME.id?' (나)':''}`:''}</p>
-  ${isMe?`<div class="notice i"><b>🎤 내 차례예요.</b> 아래 요약문을 보며 3분 안에 설명하세요. ① 중심 주장 → ② 단락 흐름 → ③ 가장 자신 없는 단락 순서로 말하면 좋습니다. 조원의 말을 들으며 새로 알게 된 것은 맨 아래 칸에 적으세요.</div>`
-   :iAmRv?`<div class="notice o"><b>🗣 나는 이 사람의 지정 동료예요.</b> 발표가 끝나면 원문을 읽은 사람으로서 더 길게 토의하세요.</div>`
-   :`<div class="notice i"><b>💬 내가 남긴 메모를 말로 전하세요.</b> ‘무엇이 · 왜 · 어떻게’ 순서로 30초 안에 말하면 됩니다.</div>`}
+  ${isMe?`<div class="notice i"><b>🎤 내 차례예요.</b> 아래 요약문을 보며 3분 동안 설명하세요. ① 중심 주장 → ② 단락 흐름 → ③ 가장 자신 없는 단락 순서로 말하면 좋습니다. 조원의 말을 들으며 새로 알게 된 것은 맨 아래 칸에 적으세요.</div>`
+   :iAmRv?`<div class="notice o"><b>🗣 나는 이 사람의 지정 동료예요.</b> 메모 전달이 끝나면 원문을 읽은 사람으로서 1분 30초 동안 토의를 이끄세요.</div>`
+   :`<div class="notice i"><b>💬 내가 남긴 메모를 말로 전하세요.</b> ‘무엇이 · 왜 · 어떻게’ 순서로 짧게 말하세요. 조원 모두 합쳐 1분 30초입니다.</div>`}
   <div class="mgrid"><div><h4 class="sub">${isMe?'내':esc(cur.name)+'의'} 6단락 요약문</h4>${summary}</div>
   <div>${isMe?`<h4 class="sub">조원에게 들을 것</h4><p class="hint">조원들은 7단계에서 남긴 메모를 말로 전하고, 지정 동료는 원문에 대해 토의합니다. 내가 받은 서면 메모는 9단계에서 다시 볼 수 있습니다.</p>`
    :`<h4 class="sub">💬 내가 남긴 메모 (${myMemos.length})</h4>${myMemos.length?myMemos.map(c=>`<div class="smemo" style="border-left-color:${tagColor(c.tag)}"><span class="badge" style="background:${tagColor(c.tag)}1f;color:${tagColor(c.tag)}">${esc(c.tag)}</span> ${c.p>=0?`<b>${c.p+1}단락</b> `:''}${esc(c.body)}</div>`).join(''):'<p class="hint">이 조원에게 남긴 메모가 없습니다. 발표를 듣고 떠오른 질문 하나를 말해 주세요.</p>'}
