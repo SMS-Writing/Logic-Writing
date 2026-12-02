@@ -125,7 +125,7 @@ async function boot(){
   await afterLogin();
  }catch(e){$('#main').innerHTML=`<div class="notice w">불러오기 오류: ${esc(e.message||e)}</div>`}
 }
-function blankData(){return {selfchk:{},title:'',author:ME?ME.name:'',thesis:'',paras:[],outline:['','',''],ai:[],aiExtra:'',applied:{},rev:[],revLogic:'',revReason:'',reflect:REFQ.map(()=>''),status:'진행 중',intro:false,step:0}}
+function blankData(){return {selfchk:{},title:'',author:ME?ME.name:'',thesis:'',paras:[],outline:['','',''],ai:[],aiExtra:'',applied:{},rev:[],revLogic:'',revReason:'',roAI:'',revAI:'',reflect:REFQ.map(()=>''),status:'진행 중',intro:false,step:0}}
 async function afterLogin(){
  const ps=await q(db.from('profiles').select('*'));PEOPLE={};ps.forEach(p=>PEOPLE[p.id]=p);PEOPLE[ME.id]=ME;
  VIEW=null;CUR=null;UI.pending=null;
@@ -650,7 +650,8 @@ function step4(){
  </div>
  <div class="card"><h3>현재 구조 진단</h3><p class="hint">각 20자 이상. 자기 글의 약점을 먼저 찾은 사람이 AI와 동료의 의견도 잘 판단합니다.</p>
   ${OUTQ.map((q,k)=>`<label class="f">${q}</label><textarea class="t" rows="3" oninput="S.outline[${k}]=this.value;save();renderNav()" ${NP}>${esc(S.outline[k])}</textarea>`).join('')}
- </div>`+selfHTML()+nextBtn(4);
+ </div>`+selfHTML()+aiCard('ro','🤖 AI에게 역개요 점검받기',`<p>자가 점검을 마쳤다면, 같은 역개요를 AI에게 보여 주고 <b>내가 놓친 곳</b>이 있는지 물어볼 수 있습니다. 프롬프트에는 <b>중심 주장과 단락별 역할·요지·연결, 내가 먼저 찾은 문제</b>만 들어 있고 <b>원문은 들어가지 않습니다.</b></p>
+ <p>AI의 지적은 정답이 아니라 <b>확인해 볼 질문</b>입니다. 원문을 다시 읽고 정말 그런지 스스로 판단하세요. 요지만 보고 한 말이라 원문과 맞지 않는 지적도 있습니다. <b>내가 먼저 찾은 문제와 AI의 지적이 겹치는지, 다른지</b>를 비교해 보면 자기 글을 보는 눈이 길러집니다.</p>`,'roAI','AI 지적 가운데 원문을 확인해 보니 맞았던 것 / 받아들이지 않은 것과 그 이유 (내 말로)')+nextBtn(4);
 }
 
 /* ================= 5. AI 조언 ================= */
@@ -682,16 +683,80 @@ ${S.thesis||'(1단계에서 쓴 중심 주장)'}
 [단락별 요지]
 ${g}`;
 }
+/* ===== AI 바로 열기 (학생 자기 계정, 무료) ===== */
+const AIRULES=`[규칙]
+- 글을 대신 쓰거나 고친 문장을 제시하지 마.
+- 원문을 못 봤으니 단정하지 말고, 내가 원문에서 확인할 질문 형태로 지적해.
+- 가장 중요한 지적 3가지만, 단락 번호와 함께, 각각 3문장 이내로 써.`;
+function roPrompt(){
+ const g=S.paras.length?S.paras.map((p,i)=>`${i+1}. (${p.role||'역할 미선택'}${i>0&&p.rel?' | 앞 단락과: '+p.rel:''}) ${p.gist||'(요지 미작성)'}${p.an&&len(p.an.evidence)?`\n   근거: ${cut(p.an.evidence,60)}`:''}${p.an&&len(p.an.counter)&&!none(p.an.counter)?`\n   반론: ${cut(p.an.counter,60)}`:''}`).join('\n'):'1. (2단계에서 쓴 1단락 요지)\n…';
+ const mine=S.outline.filter(x=>len(x)>=5);
+ return `아래는 내 소논문형 보고서의 역개요야. 중심 주장과, 각 단락이 실제로 하는 일(역할)·요지·앞 단락과의 관계만 적었어. 글 원문은 주지 않을게.
+
+[요청] 이 역개요만 보고 글의 뼈대를 점검해 줘.
+1. 요지만 이어 읽었을 때 논리가 끊기거나 건너뛰는 곳
+2. 중심 주장과 어긋나거나 중심 주장을 돕지 않는 단락
+3. 순서를 바꾸거나 합치거나 나누면 좋을 단락
+4. 빠져 있는 논증 단계(숨은 전제, 반론과 반박, 결론의 근거)
+
+${AIRULES}
+
+[중심 주장]
+${S.thesis||'(1단계에서 쓴 중심 주장)'}
+
+[역개요]
+${g}${mine.length?`\n\n[내가 먼저 찾은 문제]\n${mine.map(x=>'- '+cut(x,90)).join('\n')}`:''}`;
+}
+function revPrompt(){
+ const before=S.paras.map((p,i)=>`${i+1}. ${p.gist||'(요지 미작성)'}`).join('\n')||'(고치기 전 요지)';
+ const after=S.rev.length?S.rev.map((r,i)=>`${i+1}. [${r.op}${r.from!==null&&r.from!==undefined?' · 원래 '+(r.from+1)+'단락':' · 새 단락'}] (${r.role||'역할 미정'}) ${r.op==='삭제'?'(삭제)':(r.gist||'(수정 후 요지 미작성)')}${len(r.why)?`\n   바꾼 이유: ${cut(r.why,70)}`:''}`).join('\n'):'(10단계 표에서 수정개요를 먼저 작성하세요)';
+ return `아래는 내 소논문형 보고서의 수정개요야. 고치기 전 단락 요지와, 고친 뒤의 단락 배열·요지·바꾼 이유를 적었어. 글 원문은 주지 않을게.
+
+[요청] 이 수정개요가 고치기 전보다 중심 주장을 더 잘 입증하는지 점검해 줘.
+1. 수정 후 요지만 이어 읽었을 때 끊기거나 비약하는 곳
+2. 결론이 중심 주장보다 강해지거나 약해진 곳
+3. 수정 후 요지 가운데 한 문장 주장이 아니거나 두 주장이 섞인 것
+4. 고치기 전 문제 가운데 수정개요에서도 아직 해결되지 않은 것
+
+${AIRULES}
+
+[중심 주장]
+${S.thesis||'(1단계에서 쓴 중심 주장)'}
+
+[고치기 전 단락 요지]
+${before}
+
+[수정개요]
+${after}`;
+}
+const PT={ai5:()=>promptText(UI.pk||0),ro:()=>roPrompt(),rev:()=>revPrompt()};
+function aiBar(kind){return `<div class="aibar"><button class="btn p" onclick="openAI('${kind}','chatgpt')">🤖 ChatGPT로 바로 묻기</button><button class="btn" onclick="openAI('${kind}','claude')">Claude 열기</button><button class="btn" onclick="openAI('${kind}','gemini')">Gemini 열기</button><button class="btn" onclick="openAI('${kind}','copy')">📋 복사만</button></div>
+ <p class="hint" style="margin-top:6px">ChatGPT는 질문이 채워진 채로 열립니다. Claude·Gemini는 프롬프트가 복사된 채로 열리니 입력창에 붙여 넣으세요. 각자 자기 계정으로 로그인해서 씁니다.</p>`}
+function copyText(t){try{if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).catch(()=>fallbackCopy(t));return}}catch(e){}fallbackCopy(t)}
+function fallbackCopy(t){const a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.select();try{document.execCommand('copy')}catch(e){}a.remove()}
+function openAI(kind,which){const t=PT[kind]();copyText(t);
+ if(which==='copy')return toast('프롬프트를 복사했습니다. AI 대화창에 붙여 넣으세요.');
+ if(which==='chatgpt'){const u='https://chatgpt.com/?q='+encodeURIComponent(t);
+  if(u.length<=12000){window.open(u,'_blank','noopener');return toast('ChatGPT가 질문이 채워진 채로 열립니다. 안 채워져 있으면 붙여 넣으세요(복사해 두었습니다).')}
+  window.open('https://chatgpt.com/','_blank','noopener');return toast('프롬프트가 길어 복사해 두었습니다. 열린 ChatGPT에 붙여 넣으세요.')}
+ window.open(which==='claude'?'https://claude.ai/new':'https://gemini.google.com/app','_blank','noopener');
+ toast((which==='claude'?'Claude':'Gemini')+'를 열었습니다. 복사해 둔 프롬프트를 입력창에 붙여 넣으세요.')}
+function aiCard(kind,title,intro,field,label){
+ return `<div class="card aicard"><h3>${title} <span class="hint" style="font-weight:600">(선택)</span></h3>${intro}
+ <details class="aipv"><summary>보낼 프롬프트 미리 보기</summary><div class="payload">${esc(PT[kind]())}</div></details>
+ ${aiBar(kind)}
+ <label class="f" style="margin-top:12px">${label}</label><textarea class="t" rows="4" maxlength="800" placeholder="AI 창을 내려 두고, 원문을 다시 확인해 맞다고 판단한 지적만 내 말로 적으세요. 받아들이지 않은 지적은 왜 아닌지도 적어 보세요." oninput="S.${field}=this.value;save()" ${NP}>${esc(S[field]||'')}</textarea>
+ <p class="hint">이 칸은 붙여 넣기가 되지 않습니다.</p></div>`}
 function step5(){
  const k=UI.pk||0,pSel=(j)=>`<select class="t" id="ex_p${j}" style="width:auto"><option value="">관련 단락</option><option value="all">전체</option>${S.paras.map((_,i)=>`<option value="${i}">${i+1}단락</option>`).join('')}</select>`;
  const ready=gistsDone()&&len(S.thesis)>=10;
  return head(5,`<p>평소 쓰는 AI(ChatGPT·Claude·Gemini 등)를 <b>따로 열어</b> 아래 질문 프롬프트로 물어봅니다. 프롬프트에는 <b>내 중심 주장과 단락 요지만</b> 들어 있습니다. <b>글 원문은 AI에 넣지 마세요.</b></p><p>AI의 답은 <b>복사해 붙이지 않습니다.</b> 끝까지 읽고 생각한 뒤, 각 지적이 무슨 뜻인지 <b>자기 말로 요약</b>해 적습니다. 요약할 수 없는 지적은 아직 이해하지 못한 지적입니다. 적은 지적은 6단계에서 원문과 대조해 판단합니다.</p>`,true)+`
  ${ready?'':'<div class="notice w">중심 주장(1단계)과 단락 요지(2단계)를 먼저 써 두면 프롬프트에 자동으로 들어가 더 좋은 답을 받을 수 있습니다.</div>'}
- <div class="card"><h3>① 질문 프롬프트 복사하기</h3>
-  <p class="hint">무엇을 물어볼지 고르고, 프롬프트를 복사해 AI 대화창에 붙여 넣으세요. 여러 개를 차례로 물어봐도 됩니다.</p>
+ <div class="card"><h3>① 질문 고르고 AI에게 묻기</h3>
+  <p class="hint">무엇을 물어볼지 고른 뒤 아래 버튼으로 내 AI를 여세요. 여러 개를 차례로 물어봐도 됩니다.</p>
   <div class="judge">${PROMPTS.map(([t],i)=>`<label><input type="radio" name="pk" ${k===i?'checked':''} onchange="UI.pk=${i};render()"> ${t}</label>`).join('')}</div>
   <div class="payload" id="pl">${esc(promptText(k))}</div>
-  <div class="row" style="margin-top:10px"><button class="btn p" onclick="copyPrompt()">📋 프롬프트 복사</button><span class="hint">복사가 안 되면 상자 안 글을 길게 눌러 복사하세요.</span></div>
+  <div style="margin-top:10px">${aiBar('ai5')}</div>
  </div>
  <div class="card"><h3>② AI의 답을 내 말로 요약해 적기</h3>
   <div class="notice a">AI 답을 <b>그대로 옮겨 적지 마세요.</b> 끝까지 읽고 생각한 뒤, AI 창을 닫거나 내려 두고 <b>기억나는 핵심을 내 말로</b> 쓰세요. 이 칸은 붙여 넣기가 되지 않습니다. 지적이 3개보다 적으면 나머지 칸은 비워 둡니다.</div>
@@ -1135,6 +1200,8 @@ function stepRev(){
    <td><textarea placeholder="왜 이렇게 바꾸나? 어떤 의견을 반영했나?" oninput="setRev(${i},'why',this.value)" ${NP}>${esc(r.why)}</textarea></td>
    <td><button class="btn s" onclick="mvRev(${i},-1)" ${i?'':'disabled'}>▲</button><button class="btn s" onclick="mvRev(${i},1)" ${i<S.rev.length-1?'':'disabled'}>▼</button><button class="btn s" onclick="S.rev.splice(${i},1);save();render()">✕</button></td></tr>`}).join('')}</table></div>`:'<div class="notice i">‘현재 글 구조에서 시작’을 누르면 지금의 단락과 요지가 불려 옵니다. 그 위에서 이동·통합·분리·추가·삭제를 설계하세요.</div>'}
  </div>
+ ${aiCard('rev','🤖 AI에게 수정개요 점검받기',`<p>수정개요 표를 채웠다면, <b>수정 후 요지만으로 중심 주장이 입증되는지</b> AI의 눈으로 한 번 더 점검합니다. 프롬프트에는 <b>고치기 전 요지와 수정개요(작업·역할·수정 후 요지·바꾼 이유)</b>만 들어 있고 <b>원문은 들어가지 않습니다.</b></p>
+ <p>받아들일 지적이 있으면 <b>위 수정개요 표를 직접 고치고</b>, 무엇을 왜 고쳤는지 아래에 적으세요. 이미 동료와 교수자의 의견을 반영한 수정개요이니, AI가 그와 다른 말을 하면 <b>누구의 판단이 내 글에 더 맞는지</b> 근거를 들어 정하세요.</p>`,'revAI','AI 지적을 보고 수정개요에서 고친 것 / 고치지 않은 것과 그 이유 (내 말로)')}
  ${S.rev.length?`<div class="card"><h3>수정 전후 비교</h3><div class="pcard"><div><b class="hint">수정 전 (역개요)</b><div class="thesis" style="background:#555"><small>중심 주장</small>${esc(S.thesis)}</div>${S.paras.map((p,i)=>`<div class="node" style="margin-bottom:4px"><span class="n">${i+1}</span><div><span class="badge">${esc(p.role)}</span>${esc(p.gist)}</div></div>`).join('')}</div>
   <div><b class="hint">수정 후 (수정개요)</b><div class="thesis"><small>중심 주장</small>${esc(S.thesis)}</div>${S.rev.filter(r=>r.op!=='삭제').map((r,i)=>`<div class="node" style="margin-bottom:4px"><span class="n">${i+1}</span><div><span class="badge">${esc(r.role||'역할?')}</span><span class="badge" style="background:var(--accent-soft);color:var(--accent)">${esc(r.op)}</span>${esc(r.gist)||'<i class="hint">요지 미작성</i>'}</div></div>`).join('')}</div></div></div>`:''}
  <div class="card"><h3>수정 설계의 근거</h3>
@@ -1429,12 +1496,13 @@ function portfolioBody(D,X,DRR){
  <h2>1. 본문 (메모 위치 표시)</h2>${body}
  <h2>2. 단락 요지와 논증 요소</h2><table><tr><th>단락</th><th>역할·관계</th><th>주장(요지)</th>${AN.map(a=>`<th>${a[1]}</th>`).join('')}</tr>${an}</table>
  <h2>3. 역개요 진단</h2>${OUTQ.map((qq,i)=>`<p class="c">${qq}</p><p>${esc(D.outline[i])}</p>`).join('')}<p><b>자가 점검</b></p><table><tr><th>점검 질문</th><th>답</th><th>문제와 고칠 방향</th></tr>${selfQs().map(([id,qq])=>{const x=(D.selfchk||{})[id]||{};return `<tr><td>${qq}</td><td>${({yes:'그렇다',part:'부분적으로',no:'아니다'})[x.r]||''}</td><td>${esc(x.n||'')}</td></tr>`}).join('')}</table>
+${len(D.roAI)?`<p><b>AI 역개요 점검에서 확인한 것:</b> ${esc(D.roAI)}</p>`:''}
  <h2>4. AI 조언과 나의 판단</h2>${ai||'<p class="c">없음</p>'}<p><b>원문 대조 추가 발견:</b> ${esc(D.aiExtra)}</p>
  <h2>5. 메모와 답변</h2><table><tr><th>번호</th><th>유형</th><th>작성</th><th>내용</th><th>작성자 답변</th></tr>${cm}</table>
  <h2>6. 종합 피드백과 답변</h2>${fb||'<p class="c">없음</p>'}
  ${R.length?`<h2>7. 독자 요지 비교</h2><table><tr><th>단락</th><th>작성자 요지</th>${R.map(r=>`<th>${esc(nameOf(r))}</th>`).join('')}</tr>${D.paras.map((p,i)=>`<tr><td>${i+1}</td><td>${esc(p.gist)}</td>${R.map(r=>`<td>${esc(rd(r,i))}</td>`).join('')}</tr>`).join('')}</table>`:''}
  <h2>8. 지정 동료의 초고 상세 검토</h2>${DRR.length?DRR.map(drDoc).join(''):'<p class="c">없음</p>'}
- <h2>9. 수정개요</h2>${revTable(D)}
+ <h2>9. 수정개요</h2>${revTable(D)}${len(D.revAI)?`<p><b>AI 수정개요 점검을 보고 고친 것:</b> ${esc(D.revAI)}</p>`:''}
  <h2>10. 학습 성찰</h2>${REFQ.map((qq,i)=>`<p class="c">${i+1}. ${qq}</p><p>${esc(D.reflect[i])}</p>`).join('')}`;
 }
 const FOOT='Copyright © 2026 선민서. · 고려대학교 학부대학 글쓰기 수업용 개인 제작 자료';
