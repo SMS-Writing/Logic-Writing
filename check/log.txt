@@ -1,4 +1,0 @@
-== class_plan: class_code,steps
-{"code":"42703","details":null,"hint":null,"message":"column class_plan.class_code does not exist"} [HTTP 400]
-== class_plan: timer_label,timer_end,timer_left,timer_total
-{"code":"42501","details":null,"hint":"Grant the required privileges to the current role with: GRANT SELECT ON public.class_plan TO anon;","message":"permission denied for table class_plan"} [HTTP 401]

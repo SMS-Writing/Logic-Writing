@@ -1469,7 +1469,7 @@ async function endorseToggle(kind,target,reviewer){
  else{const r=await db.from('endorsements').insert({teacher:ME.id,reviewer,kind,target:String(target)});if(r.error)return toast('저장 실패: '+r.error.message)}
  const en=await db.from('endorsements').select('*');TD.endorse=en.data||[];render()}
 /* ===== 조 모임 (3분 설명 · 말로 전하기 · 원문 토의) ===== */
-let MYC=[];const SEGS=[['🎤 발표자 설명',180],['💬 조원 메모 전달',90],['🗣 지정 동료 토의',90]];const MEET_SEC=SEGS[0][1];const TIMER={seg:0,left:SEGS[0][1],run:false,h:null};
+let MYC=[];const SEGS=[['🎤 발표자 설명',180],['💬 조원 메모 전달',90],['🗣 지정 동료 토의',90]];const MEET_SEC=SEGS[0][1];const TIMER={seg:0,left:SEGS[0][1],run:false,h:null,end:0};
 function meetOrder(){return GROUP?GROUP.filter(g=>g.student&&!g.absent):null}
 function tFmt(x){return Math.floor(x/60)+':'+String(x%60).padStart(2,'0')}
 const segDone=()=>TIMER.seg>=SEGS.length;
@@ -1477,11 +1477,16 @@ function tPaint(){const e=$('#mtime');if(e){e.textContent=segDone()?'끝':tFmt(T
  const l=$('#mseg');if(l)l.textContent=segDone()?'✅ 이 발표자 끝 · 다음 발표자로':SEGS[TIMER.seg][0];
  document.querySelectorAll('.msegs i').forEach((x,j)=>{x.className=j<TIMER.seg?'d':j===TIMER.seg?'c':''});
  const b=$('#mtbtn');if(b)b.textContent=TIMER.run?'⏸ 멈춤':segDone()?'↺ 다시':(TIMER.seg===0&&TIMER.left===SEGS[0][1]?'▶ 시작 (6분)':'▶ 계속')}
-function tNext(auto){TIMER.seg++;if(segDone()){clearInterval(TIMER.h);TIMER.run=false;try{navigator.vibrate&&navigator.vibrate([300,150,300,150,300])}catch(e){}toast('⏰ 6분이 끝났습니다. 다음 발표자로 넘어가세요.')}
- else{TIMER.left=SEGS[TIMER.seg][1];if(auto){try{navigator.vibrate&&navigator.vibrate([250,120,250])}catch(e){}toast('⏰ 다음: '+SEGS[TIMER.seg][0]+' ('+tFmt(TIMER.left)+')')}}tPaint()}
-function tToggle(){if(TIMER.run){clearInterval(TIMER.h);TIMER.run=false}else{if(segDone()){TIMER.seg=0;TIMER.left=SEGS[0][1]}TIMER.run=true;TIMER.h=setInterval(()=>{TIMER.left=Math.max(0,TIMER.left-1);if(TIMER.left===0)tNext(true);else tPaint()},1000)}tPaint()}
+function tNext(auto){TIMER.seg++;if(segDone()){clearInterval(TIMER.h);TIMER.run=false;TIMER.left=0;try{navigator.vibrate&&navigator.vibrate([300,150,300,150,300])}catch(e){}toast('⏰ 6분이 끝났습니다. 다음 발표자로 넘어가세요.')}
+ else{TIMER.left=SEGS[TIMER.seg][1];if(TIMER.run)TIMER.end=(auto?TIMER.end:Date.now())+TIMER.left*1000;if(auto){try{navigator.vibrate&&navigator.vibrate([250,120,250])}catch(e){}toast('⏰ 다음: '+SEGS[TIMER.seg][0]+' ('+tFmt(TIMER.left)+')')}}tPaint()}
+/* 끝나는 시각 기준으로 계산: 화면이 꺼지거나 탭이 뒤로 가도 시간이 밀리지 않음 */
+function tTick(){if(!TIMER.run)return;let l=Math.ceil((TIMER.end-Date.now())/1000),g=0;
+ while(l<=0&&TIMER.run&&g++<5){tNext(true);if(!TIMER.run)return;l=Math.ceil((TIMER.end-Date.now())/1000)}
+ TIMER.left=Math.max(0,l);tPaint()}
+function tToggle(){if(TIMER.run){tTick();clearInterval(TIMER.h);TIMER.run=false}else{if(segDone()){TIMER.seg=0;TIMER.left=SEGS[0][1]}TIMER.run=true;TIMER.end=Date.now()+TIMER.left*1000;clearInterval(TIMER.h);TIMER.h=setInterval(tTick,250)}tPaint()}
 function tSkip(){if(segDone())return;tNext(false)}
 function tReset(){clearInterval(TIMER.h);TIMER.run=false;TIMER.seg=0;TIMER.left=SEGS[0][1];tPaint()}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tTick()});
 function meetGo(k){const o=meetOrder();if(!o||!o.length)return;UI.mi=(k+o.length)%o.length;tReset();render();window.scrollTo(0,0)}
 const MEET_Q=['원문에서 요지와 가장 어긋난 단락은 어디였나요? 글쓴이는 그 단락에서 원래 무엇을 말하려 했나요?','내가 ‘가장 먼저 고칠 것’으로 꼽은 문제에 글쓴이도 동의하나요? 다르게 본다면 왜인가요?','단락 순서나 연결을 바꾼다면 어떤 순서가 좋을지 함께 정해 보세요.','근거가 약한 단락에 어떤 자료나 예시를 더하면 좋을지 같이 찾아보세요.'];
 function stepMeet(){
