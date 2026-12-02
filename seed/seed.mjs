@@ -1,4 +1,4 @@
-// 평가 예시: 예시 계정 2개(이하은·정우진)로 요약문 메모·종합 피드백·초고 상세 검토 → 답변 → 도움 정도 평가까지 입력 (한 번만 실행)
+// 평가 예시: 예시 계정 2개(최유나·한도윤)로 요약문 메모·종합 피드백·초고 상세 검토 → 답변 → 도움 정도 평가까지 입력 (한 번만 실행)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 const cfg = readFileSync('config.js', 'utf8');
@@ -24,8 +24,9 @@ async function signup(local, name, dept, sno) {
   await call('/rest/v1/student_info', { token, prefer: 'return=minimal', body: { id: uid, dept, student_no: sno } });
   return { email, password, token, uid, name };
 }
-const A = await signup('logicwriting.demo.c', '이하은(예시)', '국어국문학과', '2026990001');
-const B = await signup('logicwriting.demo.d', '정우진(예시)', '철학과', '2026990002');
+const A = await signup('logicwriting.demo.e', '최유나(예시)', '국어국문학과', '2026990003');
+const B = await signup('logicwriting.demo.f', '한도윤(예시)', '철학과', '2026990004');
+writeFileSync('seed/creds.txt', `A ${A.email} ${A.password}\nB ${B.email} ${B.password}\n`);
 const dA = sampleProject('full'); dA.author = A.name; dA.step = 9; dA.intro = true;
 const [pa] = await call('/rest/v1/projects', { token: A.token, prefer: 'return=representation', body: { owner: A.uid, class_code: CODE, data: dA, shared: true, status: '진행 중' } });
 await call('/rest/v1/projects', { token: B.token, prefer: 'return=minimal', body: { owner: B.uid, class_code: CODE, data: { title: '', author: B.name, thesis: '', paras: [], outline: ['', '', ''], ai: [], aiExtra: '', applied: {}, rev: [], revLogic: '', revReason: '', reflect: ['', '', '', '', '', '', ''], status: '진행 중', intro: true, step: 8 }, shared: false, status: '진행 중' } });
