@@ -471,3 +471,7 @@ alter table public.class_plan add column if not exists timer_end timestamptz;
 alter table public.class_plan add column if not exists timer_left int;
 alter table public.class_plan add column if not exists timer_total int not null default 0;
 notify pgrst, 'reload schema';
+
+-- ===== 교수자에게 한 마디 (성찰 단계 마지막 칸 · 학생 본인과 교수자만 봄) =====
+alter table public.student_info add column if not exists note_to_teacher text;
+alter table public.student_info add column if not exists note_at timestamptz;

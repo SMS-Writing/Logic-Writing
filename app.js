@@ -68,7 +68,8 @@ function jacc(a,b){const A=grams(a),B=grams(b);if(!A.size||!B.size)return 0;let 
 function lcs(a,b){a=norm(a);b=norm(b);let best=0,prev=new Array(b.length+1).fill(0);for(let i=1;i<=a.length;i++){const cur=new Array(b.length+1).fill(0);for(let j=1;j<=b.length;j++){if(a[i-1]===b[j-1]){cur[j]=prev[j-1]+1;if(cur[j]>best)best=cur[j]}}prev=cur}return best}
 function toast(m,party){const t=$('#toast');t.textContent=m;t.classList.toggle('party',!!party);t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2800)}
 function blockPaste(e,msg){e.preventDefault();toast(msg||'이 칸에는 붙여 넣기를 할 수 없습니다. 자신의 말로 직접 쓰세요.')}
-const NP='onpaste="blockPaste(event)" ondrop="event.preventDefault()"';
+const NPAI='onpaste="blockPaste(event,\'AI 답을 그대로 옮기지 않도록 이 칸만 붙여 넣기를 막아 두었습니다. 내 말로 직접 쓰세요.\')" ondrop="event.preventDefault()"',NP='';
+const SAVEHINT=(w)=>`<div class="notice savehint">💾 <b>다른 파일에 먼저 써서 저장하세요.</b> 인터넷이 끊기거나 실수로 지워지면 되살릴 수 없습니다. ${w||'긴 글은'} 메모장·한글·워드 같은 <b>내 파일에 먼저 쓰고 저장한 뒤, 복사해서 이 칸에 붙여 넣으세요.</b></div>`;
 function dl(name,content,type){const b=new Blob([content],{type});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 const fmt=t=>{if(!t)return '';const d=new Date(t);return isNaN(d)?String(t):d.toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})};
 const emptyAn=()=>({evidence:'',example:'',premise:'',counter:'',rebuttal:''});
@@ -437,7 +438,7 @@ function step0(){
  </div>
  <div class="journey"><h3>나의 고쳐 쓰기 여정</h3><p class="hint" style="margin:0 0 6px">단계를 마칠 때마다 돌다리가 초록색으로 바뀝니다. 마지막 깃발까지 가 봅시다.</p>${ART.journey(doneFlags(S,MY,MYREV.n,MYDR),S.step,JLAB)}</div>
  <div class="prin">
-  <div>${ART.prin[0]}<b>① 요지는 내 말로</b>모든 활동의 출발점은 단락마다 직접 쓴 한 문장 요지입니다. 원문 복사·붙여 넣기는 막혀 있습니다. 요지가 안 써지는 단락이 곧 고쳐야 할 단락입니다.</div>
+  <div>${ART.prin[0]}<b>① 요지는 내 말로</b>모든 활동의 출발점은 단락마다 직접 쓴 한 문장 요지입니다. 원문 문장을 그대로 옮기면 안 됩니다(내 파일에 써 둔 요지를 붙여 넣는 것은 괜찮습니다). 요지가 안 써지는 단락이 곧 고쳐야 할 단락입니다.</div>
   <div>${ART.prin[1]}<b>② AI는 요지로 먼저, 전문은 내 판단으로</b>각자 쓰는 AI에 중심 주장과 요지로 먼저 묻습니다. 내 초고 전문을 넣을지는 글의 완성도와 보안이 필요한 내용인지를 따져 스스로 정합니다. 동료의 글은 넣지 않습니다. AI의 답은 복사하지 않고 자기 말로 요약합니다.</div>
   <div>${ART.prin[2]}<b>③ 판단은 내가 한다</b>AI의 지적은 수용·부분 수용·거부로, 동료의 의견은 수용·부분 수용·보류로 판단하고 근거를 씁니다. 그 판단의 기록이 수정개요가 됩니다.</div>
  </div>
@@ -460,15 +461,23 @@ function step1(){
   <div class="hint"><span id="thc">${(S.thesis||'').length}</span>/100자 · 본문 문장을 복사하지 말고, 글을 다 읽은 지금 시점에서 다시 써 보세요.</div>
  </div>
  <div class="card"><h3>본문</h3>
+  ${SAVEHINT('6단락 요약문은')}
   <div class="row" style="margin-bottom:8px">
    <label class="btn">📄 파일 올리기 (.docx · .txt · .md)<input type="file" accept=".docx,.txt,.md" hidden onchange="upload(this.files[0])"></label>
    <span class="hint">또는 아래에 직접 쓰세요. 줄바꿈으로 단락을 구분합니다.</span>
   </div>
   <textarea id="body" class="t body" placeholder="여기에 글을 쓰세요. 한 단락이 끝나면 줄을 바꿉니다.">${esc(txt)}</textarea>
-  <div class="row" style="margin-top:8px"><button class="btn p" onclick="applyText($('#body').value)">본문 저장 · 단락 나누기</button><span class="hint">현재 ${S.paras.length}개 단락</span></div>
+  <div class="row" style="margin-top:8px"><button class="btn p" onclick="applyText($('#body').value)">본문 저장 · 단락 나누기</button>${S.paras.length?'<button class="btn" onclick="cancelBody()">🗑 올린 본문 취소</button>':''}${undoBtn('body')}<span class="hint">현재 ${S.paras.length}개 단락 · 취소한 뒤 파일이나 붙여 넣기로 다시 올릴 수 있습니다.</span></div>
   <div class="notice i">🔒 본문은 <b>AI에게 전송되지 않습니다.</b> 동료 검토에 공개하기 전까지는 교수자만 볼 수 있습니다.</div>
  </div>`+myDraftCard()+nextBtn(1);
 }
+function undoBtn(k){return S._undo&&S._undo.k===k?`<button class="btn" onclick="undoCancel()">↩ 방금 취소한 것 되살리기</button>`:''}
+function cancelBody(){if(!confirm('올린 본문(요약문)을 취소할까요?\n단락마다 고른 역할과 쓴 요지도 함께 지워집니다.\n방금 취소한 것은 ‘되살리기’로 한 번 되돌릴 수 있습니다.'))return;
+ S._undo={k:'body',paras:JSON.parse(JSON.stringify(S.paras)),title:S.title};S.paras=[];save();render();toast('본문을 취소했습니다. 다시 올리면 됩니다.')}
+function clearGists(){if(!confirm('모든 단락의 역할·관계·요지를 지우고 처음부터 다시 쓸까요?\n방금 지운 것은 ‘되살리기’로 한 번 되돌릴 수 있습니다.'))return;
+ S._undo={k:'gist',paras:JSON.parse(JSON.stringify(S.paras))};S.paras.forEach(p=>{p.gist='';p.role='';p.rel='';p.changed=false});save();render();toast('요지를 모두 지웠습니다. 다시 쓰세요.')}
+function undoCancel(){const u=S._undo;if(!u)return;if(u.k==='body'&&S.paras.length&&!confirm('지금 올라와 있는 본문을 버리고, 취소했던 본문으로 되돌릴까요?'))return;
+ S.paras=u.paras;if(u.title&&!S.title)S.title=u.title;S._undo=null;save();render();toast('되살렸습니다.')}
 function applyText(txt){
  const lines=txt.split(/\n+/).map(s=>s.trim()).filter(Boolean);
  S.paras=lines.map((t,i)=>{const o=S.paras[i];if(o){const ch=o.text!==t;return{...o,text:t,changed:o.changed||(ch&&!!o.gist)}}return{text:t,gist:'',role:'',rel:'',an:emptyAn(),changed:false}});
@@ -587,8 +596,10 @@ function step2(){
  const done=S.paras.filter(p=>gistState(p).ok).length;
  return head(2,`<p><b>요지</b>는 그 단락이 독자에게 남겨야 할 <b>단 하나의 주장</b>입니다. 단락 속 문장을 옮기거나 이어 붙이면 요지 쓰기가 아닙니다. 요지가 한 문장으로 써지지 않는다면, 그 단락에는 주장이 둘 이상 섞여 있거나 주장이 없는 것입니다. 그 자체가 이미 수정할 곳을 알려 주는 진단입니다.</p>
  <div class="ex"><div class="bad">✗ 이 단락은 AI가 사고에 미치는 영향을 설명한다. <span class="hint">— 주제 소개일 뿐 주장이 아님</span></div><div class="bad">✗ 글쓰기는 완성된 생각을 옮겨 적는 일이 아니라 생각을 만들어 가는 과정이다. <span class="hint">— 원문 문장 복사</span></div><div class="good">✓ AI가 초고를 쓰면 생각을 만드는 과정이 생략된다. <span class="hint">— 자신의 말로, 단락의 주장을 한 문장에</span></div></div>
- <p class="hint">규칙: ① 한 문장 ② 100자 안팎(근거 줄은 2~3가지를 담으니 조금 길어도 됨) ③ 원문 복사·붙여 넣기 금지 ④ 단락의 역할과 앞 단락과의 관계 표시. 이 요지는 다음 단계의 ‘주장(소주제문)’이 되고, AI에게 전달되는 유일한 본문 정보가 됩니다.</p>`,true)+`
+ <p class="hint">규칙: ① 한 문장 ② 100자 안팎(근거 줄은 2~3가지를 담으니 조금 길어도 됨) ③ 원문 문장 그대로 옮기기 금지 (내 파일에 미리 써 둔 요지는 붙여 넣어도 됨) ④ 단락의 역할과 앞 단락과의 관계 표시. 이 요지는 다음 단계의 ‘주장(소주제문)’이 되고, AI에게 전달되는 유일한 본문 정보가 됩니다.</p>`,true)+`
  ${tplCard(false)}
+ ${SAVEHINT('여섯 줄 요지는')}
+ <div class="row" style="justify-content:flex-end;gap:6px;margin-bottom:6px"><button class="btn s" onclick="clearGists()">🗑 요지 모두 지우고 다시 쓰기</button>${undoBtn('gist')}</div>
  <div class="row" style="justify-content:space-between"><b id="gcount">진행: ${done} / ${S.paras.length} 단락</b><span class="hint">입력하면 바로 점검됩니다</span></div>
  <div class="progress"><i id="gprog2" style="width:${done/S.paras.length*100}%"></i></div>
  ${S.paras.map((p,i)=>{const g=gistState(p);return `<div class="card"><div class="pcard">
@@ -598,7 +609,7 @@ function step2(){
    <div class="row"><div style="flex:1"><label class="f" style="margin-top:0">단락의 역할</label><select class="t" onchange="setP(${i},'role',this.value)"><option value="">선택</option>${ROLES.map(r=>`<option ${p.role===r?'selected':''}>${r}</option>`).join('')}</select></div>
    ${i>0?`<div style="flex:1"><label class="f" style="margin-top:0">앞 단락과의 관계</label><select class="t" onchange="setP(${i},'rel',this.value)"><option value="">선택</option>${RELS.map(r=>`<option ${p.rel===r?'selected':''}>${r}</option>`).join('')}</select></div>`:''}</div>
    <label class="f">${i+1}단락의 요지${TPL[i]?` (${TPL[i][0]})`:''} — 내 말로 한 줄</label>
-   <textarea class="t" rows="3" maxlength="140" placeholder="${TPL[i]?esc(TPL[i][1])+' — 한 줄로':'이 단락이 독자에게 남겨야 할 주장은?'}" oninput="setGist(${i},this.value)" onpaste="blockPaste(event,'요지는 붙여 넣을 수 없습니다. 원문을 보지 말고 기억나는 핵심을 직접 써 보세요.')" ondrop="event.preventDefault()">${esc(p.gist)}</textarea>
+   <textarea class="t" rows="3" maxlength="140" placeholder="${TPL[i]?esc(TPL[i][1])+' — 한 줄로':'이 단락이 독자에게 남겨야 할 주장은?'}" oninput="setGist(${i},this.value)">${esc(p.gist)}</textarea>
    <div class="gstate ${gcls(g)}" id="gs${i}">${g.ok?'✓ ':'• '}${g.m} <span class="hint" style="float:right">${(p.gist||'').length}/80</span></div>
   </div></div></div>`}).join('')}
  <div class="notice a">💡 요지가 잘 써지지 않는 단락을 기억해 두세요. 수정개요에서 가장 먼저 다뤄야 할 곳일 가능성이 큽니다.</div>`+nextBtn(2);
@@ -823,8 +834,8 @@ function aiCard(kind,title,intro,field,label){
  return `<div class="card aicard"><h3>${title} <span class="hint" style="font-weight:600">(선택)</span></h3>${intro}
  <details class="aipv"><summary>보낼 프롬프트 미리 보기</summary><div class="payload">${esc(PT[kind]())}</div></details>
  ${aiBar(kind)}
- <label class="f" style="margin-top:12px">${label}</label><textarea class="t" rows="4" maxlength="800" placeholder="AI 창을 내려 두고, 원문을 다시 확인해 맞다고 판단한 지적만 내 말로 적으세요. 받아들이지 않은 지적은 왜 아닌지도 적어 보세요." oninput="S.${field}=this.value;save()" ${NP}>${esc(S[field]||'')}</textarea>
- <p class="hint">이 칸은 붙여 넣기가 되지 않습니다.</p></div>`}
+ <label class="f" style="margin-top:12px">${label}</label><textarea class="t" rows="4" maxlength="800" placeholder="AI 창을 내려 두고, 원문을 다시 확인해 맞다고 판단한 지적만 내 말로 적으세요. 받아들이지 않은 지적은 왜 아닌지도 적어 보세요." oninput="S.${field}=this.value;save()" ${NPAI}>${esc(S[field]||'')}</textarea>
+ <p class="hint">이 칸은 AI 답을 그대로 옮기지 않도록 붙여 넣기를 막아 두었습니다. 지워질 수 있으니 짧게 쓰고, 길어지면 내 파일에도 적어 두세요.</p></div>`}
 function fullCard(){if(DRAFTS_MISSING)return '';const L=draftsOf(ME.id),d=L[0];
  if(d&&DBODY[d.id]===undefined)draftBody(d.id).then(()=>{if(S.step===5)render()});
  return `<div class="card aicard"><h3>①-2 내 초고 전문으로 묻기 <span class="hint" style="font-weight:600">(선택)</span></h3>
@@ -850,7 +861,7 @@ function step5(){
   <div class="notice a">AI 답을 <b>그대로 옮겨 적지 마세요.</b> 끝까지 읽고 생각한 뒤, AI 창을 닫거나 내려 두고 <b>기억나는 핵심을 내 말로</b> 쓰세요. 이 칸은 붙여 넣기가 되지 않습니다. 지적이 3개보다 적으면 나머지 칸은 비워 둡니다.</div>
   <div class="row"><label class="f" style="margin:0">사용한 AI</label><select class="t" id="ex_tool" style="width:auto"><option>ChatGPT</option><option>Claude</option><option>Gemini</option><option>기타</option></select>
    <label class="f" style="margin:0 0 0 8px">물어본 내용</label><select class="t" id="ex_type" style="width:auto">${PROMPTS.map(([t],i)=>`<option ${k===i?'selected':''}>${t}</option>`).join('')}<option>내 초고 전문으로 물음</option><option>내가 만든 질문</option></select></div>
-  ${[0,1,2].map(j=>`<label class="f">AI 지적 ${j+1} — 무엇이 왜 문제라고 했는가 (내 말로)</label><div class="row" style="align-items:flex-start">${pSel(j)}<textarea class="t" id="ex_t${j}" rows="2" maxlength="200" style="flex:1;min-width:220px" placeholder="예: 2단락에서 ‘반복되면 능력을 잃는다’는 건 확인 안 된 예측이라 근거가 필요하다고 함" ${NP}></textarea></div>`).join('')}
+  ${[0,1,2].map(j=>`<label class="f">AI 지적 ${j+1} — 무엇이 왜 문제라고 했는가 (내 말로)</label><div class="row" style="align-items:flex-start">${pSel(j)}<textarea class="t" id="ex_t${j}" rows="2" maxlength="200" style="flex:1;min-width:220px" placeholder="예: 2단락에서 ‘반복되면 능력을 잃는다’는 건 확인 안 된 예측이라 근거가 필요하다고 함" ${NPAI}></textarea></div>`).join('')}
   <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="ex_ok"> AI의 문장을 옮겨 적지 않고, 이해한 내용을 내 말로 요약했습니다.</label>
   <div class="row" style="margin-top:10px"><button class="btn p" onclick="saveExt()">요약 저장하고 6단계에서 판단하기 →</button></div>
  </div>
@@ -1157,7 +1168,7 @@ function rateBox(kind,target,reviewer){
  const x=RATINGS[kind+':'+target]||{};
  return `<div class="ratebox"><div class="rb-h">🔒 <b>${esc(nameOf(reviewer))}</b> · ${RKIND[kind]} — 내 글을 고치는 데 얼마나 도움이 됐나요?<span class="rb-p">교수자만 봅니다 · 동료에게는 보이지 않습니다</span></div>
  <div class="rb-s">${HELP.map(([v,l])=>`<button class="${x.score===v?'on':''}" onclick="setRate('${kind}','${target}','${reviewer}',${v})"><b>${v}</b><span>${l}</span></button>`).join('')}</div>
- ${x.score?`<input class="t" maxlength="200" placeholder="그렇게 평가한 이유 (선택)" value="${esc(x.note||'')}" oninput="setRateNote('${kind}','${target}',this.value)" ${NP}>`:''}</div>`;
+ ${x.score?`<input class="t" maxlength="200" placeholder="그렇게 평가한 이유 (선택)" value="${esc(x.note||'')}" oninput="setRateNote('${kind}','${target}',this.value)" ${NP}><button class="btn s rb-x" onclick="unRate('${kind}','${target}')">평가 취소</button>`:''}</div>`;
 }
 async function setRate(kind,target,reviewer,score){
  const key=kind+':'+target,x={rater:ME.id,reviewer,kind,target,score,note:(RATINGS[key]&&RATINGS[key].note)||'',updated_at:new Date().toISOString()};
@@ -1165,6 +1176,8 @@ async function setRate(kind,target,reviewer,score){
  const r=await db.from('peer_ratings').upsert(x,{onConflict:'rater,kind,target'});
  if(r.error)toast('저장 실패: '+r.error.message);else flashSaved();
 }
+async function unRate(kind,target){const key=kind+':'+target;if(!RATINGS[key])return;delete RATINGS[key];render();
+ const r=await db.from('peer_ratings').delete().eq('rater',ME.id).eq('kind',kind).eq('target',target);if(r.error)toast('취소 실패: '+r.error.message);else toast('평가를 취소했습니다. 다시 고르면 됩니다.')}
 function setRateNote(kind,target,v){const x=RATINGS[kind+':'+target];if(!x)return;x.note=v;
  later('rt'+kind+target,async()=>{const r=await db.from('peer_ratings').update({note:v,updated_at:new Date().toISOString()}).eq('rater',ME.id).eq('kind',kind).eq('target',target);if(r.error)toast('저장 실패: '+r.error.message);else flashSaved()})}
 async function loadCounts(){
@@ -1209,9 +1222,9 @@ function drGive(){
   <div class="dminput"><input class="t" id="dmw_${ar.k}" maxlength="40" placeholder="① 위치 (예: 2단락 셋째 문장)"><textarea class="t" id="dmb_${ar.k}" rows="2" maxlength="200" placeholder="② 문제: 무엇이 왜 문제인가 (또는 무엇이 왜 좋은가)" ${NP}></textarea><textarea class="t" id="dms_${ar.k}" rows="2" maxlength="200" placeholder="③ 제안: 어떻게 고치면 좋을까 (고칠 문장을 대신 쓰지 말고 방향만)" ${NP}></textarea><button class="btn s p" onclick="addDrMemo('${ar.k}')">＋ 메모 추가</button></div>
   <label class="f">${ar.t} 면 수정 방향 <span class="hint">(15자 이상, 위 메모를 종합해서)</span></label><textarea class="t" rows="3" oninput="setDrSum('${ar.k}',this.value)" ${NP}>${esc(sm[ar.k]||'')}</textarea>
  </details>`}).join('')}
- <div class="card"><h3>종합</h3>
+ <div class="card"><h3>종합</h3>${SAVEHINT('상세 검토는')}
   ${DRS.filter(([k])=>['thesis','best','first'].includes(k)).map(([k,lab,m])=>`<label class="f">${lab} <span class="hint">(${m}자 이상)</span></label><textarea class="t" rows="2" oninput="setDrSum('${k}',this.value)" ${NP}>${esc(sm[k]||'')}</textarea>`).join('')}
-  <div class="row" style="margin-top:12px"><button class="btn p" onclick="submitDR()">${sub?'고쳐서 다시 제출':'검토 제출'}</button>${sub?`<span class="hint">제출: ${esc(fmt(sm.submitted_at))}</span>`:''}</div></div>`;
+  <div class="row" style="margin-top:12px"><button class="btn p" onclick="submitDR()">${sub?'고쳐서 다시 제출':'검토 제출'}</button>${sub?`<button class="btn" onclick="unsubmitDR()">제출 취소</button><span class="hint">제출: ${esc(fmt(sm.submitted_at))}</span>`:''}</div></div>`;
 }
 function addDrMemo(k){const m=MYDR.given[0],where=$('#dmw_'+k).value.trim(),pb=$('#dmb_'+k).value.trim(),sg=$('#dms_'+k).value.trim();
  if(!where)return toast('① 위치를 쓰세요. (예: 2단락 셋째 문장)');if(pb.length<10)return toast('② 무엇이 왜 문제인지 10자 이상 쓰세요.');if(sg.length<5)return toast('③ 고칠 방향을 제안하세요.');
@@ -1222,6 +1235,7 @@ async function resetDR(){const m=MYDR.given[0];if(!confirm(`${nameOf(m.author)}�
 function saveDR(now){const m=MYDR.given[0];const f=async()=>{const r=await db.from('draft_reviews').update({answers:m.answers,summary:m.summary,updated_at:new Date().toISOString()}).eq('id',m.id);if(r.error)toast('저장 실패: '+r.error.message);else flashSaved()};if(now)return f();later('dr',f)}
 function setDrAns(id,f,v){const m=MYDR.given[0];m.answers=m.answers||{};m.answers[id]=m.answers[id]||{};m.answers[id][f]=v;saveDR(f==='r');if(f==='r')render()}
 function setDrSum(k,v){const m=MYDR.given[0];m.summary=m.summary||{};m.summary[k]=v;saveDR()}
+async function unsubmitDR(){const m=MYDR.given[0];if(!confirm('검토 제출을 취소할까요? 쓴 내용은 그대로 남고, 동료에게는 다시 제출할 때까지 보이지 않습니다.'))return;m.summary.submitted=false;delete m.summary.submitted_at;await saveDR(true);await loadCounts();toast('제출을 취소했습니다. 고친 뒤 다시 제출하세요.');render()}
 async function submitDR(){const m=MYDR.given[0];
  const miss=drQs().filter(([id])=>!(m.answers[id]&&m.answers[id].r)).length;if(miss)return toast(`답하지 않은 점검 질문이 ${miss}개 있습니다.`);
  const nf=drQs().filter(([id])=>m.answers[id].r==='fix'&&len(m.answers[id].n)<10).length;if(nf)return toast(`‘보완 필요’ 항목 ${nf}개에 구체적인 설명(10자 이상)을 쓰세요.`);
@@ -1318,14 +1332,24 @@ function mvRev(i,d){const a=S.rev;[a[i],a[i+d]]=[a[i+d],a[i]];if(a[i+d].op==='�
 function stepRef(){
  const sub=S.status==='제출 완료';
  return head(11,`<p>글의 구조를 고치는 것만큼 중요한 일은 <b>왜 그렇게 고쳤는지 설명하는 일</b>입니다. 막연한 소감 대신, 단락 번호와 받은 의견을 짚어 가며 구체적으로 쓰세요.</p>`,true)+`
- <div class="card"><h3>성찰 질문</h3>${REFQ.map((qq,k)=>`<label class="f">${k+1}. ${qq}</label><textarea class="t" rows="3" oninput="S.reflect[${k}]=this.value;save()" ${NP}>${esc(S.reflect[k])}</textarea>`).join('')}</div>
+ <div class="card"><h3>성찰 질문</h3>${SAVEHINT('성찰 답은')}${REFQ.map((qq,k)=>`<label class="f">${k+1}. ${qq}</label><textarea class="t" rows="3" oninput="S.reflect[${k}]=this.value;save()" ${NP}>${esc(S.reflect[k])}</textarea>`).join('')}
+  <div class="toteacher"><label class="f">${REFQ.length+1}. 💬 교수자에게 한 마디 <span class="hint">(선택 · 교수자만 봅니다 · 동료에게 보이지 않습니다)</span></label>
+  <p class="hint" style="margin:2px 0 6px">수업 중에 <b>문제가 생겼다면</b> 알려 주세요. 예: 로그인·비밀번호가 안 됨, 파일이 안 올라감, 조원이 결석해 피드백을 못 받음, 시간이 모자람, AI가 이상하게 답함, 받은 피드백이 성의 없었음. <b>무엇이 · 언제 · 어떻게</b> 됐는지 쓰면 도와드리기 쉽습니다.</p>
+  ${INFO_MISSING?'<div class="notice w">지금은 보낼 수 없습니다. 교수자에게 직접 말해 주세요.</div>':`<textarea class="t" id="toT" rows="3" maxlength="1000" placeholder="예: 3단계에서 파일을 올리면 글자가 깨졌어요. 조원 ○○가 결석해서 원문 피드백을 못 받았어요.">${esc((INFO&&INFO.note_to_teacher)||'')}</textarea>
+  <div class="row" style="margin-top:6px"><button class="btn p s" onclick="saveToTeacher()">${INFO&&INFO.note_at?'고쳐서 다시 보내기':'교수자에게 보내기'}</button>${INFO&&INFO.note_at?`<button class="btn s" onclick="saveToTeacher(true)">보낸 말 취소</button><span class="hint">보냄: ${esc(fmt(INFO.note_at))}</span>`:''}</div>`}</div></div>
  <div class="card"><h3>제출</h3>
   <div class="stats">${STEPS.slice(1,11).map((s,i)=>`<div class="stat"><b>${stepDone(i+1)?'✓':'—'}</b>${i+1}. ${s.t}</div>`).join('')}</div>
   ${sub?`<div class="celebrate">${ART.celebrate()}<h3 style="margin:6px 0 2px">끝까지 해냈습니다!</h3><p class="hint" style="margin:0 0 10px">학습 기록을 제출했습니다. 이제 수정개요대로 글을 고쳐 쓸 차례입니다. 제출 후에도 내용을 고칠 수 있습니다.</p></div>`:''}
   <div class="journey" style="box-shadow:none">${ART.journey(doneFlags(S,MY,MYREV.n,MYDR),S.step,JLAB)}</div>
-  <div class="row"><button class="btn p" onclick="submitAll()">${sub?'다시 제출':'학습 기록 제출 완료'}</button><button class="btn" onclick="viewPortfolio()">📄 학습 기록 보기·PDF</button><button class="btn" onclick="dlPortfolio()">⬇ 학습 기록 Word(.docx)</button><button class="btn" onclick="dlRev()">⬇ 수정개요 Word(.docx)</button><button class="btn" onclick="dlTxt()">⬇ 본문 (.txt)</button></div>
+  <div class="row"><button class="btn p" onclick="submitAll()">${sub?'다시 제출':'학습 기록 제출 완료'}</button>${sub?'<button class="btn" onclick="unsubmitAll()">제출 취소</button>':''}<button class="btn" onclick="viewPortfolio()">📄 학습 기록 보기·PDF</button><button class="btn" onclick="dlPortfolio()">⬇ 학습 기록 Word(.docx)</button><button class="btn" onclick="dlRev()">⬇ 수정개요 Word(.docx)</button><button class="btn" onclick="dlTxt()">⬇ 본문 (.txt)</button></div>
   <p class="hint">Word(.docx) 파일은 휴대폰의 Word·한컴·폴라리스 앱이나 구글 문서에서 바로 열립니다. ‘보기·PDF’를 누르면 내려받지 않고 바로 읽을 수 있고, 인쇄 화면에서 PDF로도 저장할 수 있습니다. 제출한 기록은 교수자가 바로 확인합니다.</p></div><div class="row" style="margin-top:18px"><button class="btn" onclick="go(10)">← 이전</button></div>`;
 }
+function unsubmitAll(){if(!confirm('학습 기록 제출을 취소할까요? 쓴 내용은 그대로 남습니다. 고친 뒤 다시 제출하세요.'))return;S.status='진행 중';save();render();toast('제출을 취소했습니다.')}
+async function saveToTeacher(clear){const v=clear?'':(($('#toT')||{}).value||'').trim();if(!clear&&!v)return toast('보낼 내용을 쓰세요.');if(clear&&!confirm('교수자에게 보낸 말을 취소할까요?'))return;
+ const row={note_to_teacher:v||null,note_at:v?new Date().toISOString():null,updated_at:new Date().toISOString()};
+ const r=await db.from('student_info').update(row).eq('id',ME.id);
+ if(r.error)return toast(/column|schema/i.test(r.error.message)?'아직 보낼 수 없습니다(교수자 설정 필요). 교수자에게 직접 말해 주세요.':'보내기 실패: '+r.error.message);
+ INFO=Object.assign(INFO||{id:ME.id},row);render();toast(v?'교수자에게 보냈습니다. 고치거나 취소할 수 있습니다.':'보낸 말을 취소했습니다.')}
 function submitAll(){const miss=STEPS.slice(1,11).map((s,i)=>stepDone(i+1)?null:(i+1)+'단계').filter(Boolean);if(miss.length&&!confirm(`아직 끝나지 않은 단계가 있습니다: ${miss.join(', ')}\n그래도 제출할까요?`))return;if(REFQ.some((_,k)=>len(S.reflect[k])<20))return toast('성찰 질문에 각각 20자 이상 답하세요.');S.status='제출 완료';save();render();toast('학습 기록을 제출했습니다.')}
 
 /* ================= 교수자 ================= */
@@ -1407,7 +1431,10 @@ async function tViewDraft(id,name){const t=await draftBody(id);$('#tdview').inne
 /* 학생: 새 초고 올리기 (1단계) */
 function myDraftCard(){if(DRAFTS_MISSING)return '';const L=draftsOf(ME.id);
  return `<div class="card"><h3>📄 동료가 읽을 초고 전문</h3><p class="hint">같은 분반 학생들이 7·8단계에서 읽는 원문입니다. ${L.length?`지금 맨 위에 보이는 것: <b>${fmt(L[0].created_at)} · ${upBy(L[0])} 올림 · ${(L[0].chars||0).toLocaleString()}자</b>`:'아직 올라온 초고가 없습니다.'} 고친 초고를 새로 올리면 그것이 맨 위에 보입니다.</p>
+ ${L.filter(d=>d.uploaded_by===ME.id).map(d=>`<div class="row mydr" style="justify-content:space-between;margin:6px 0"><span>📄 ${esc(d.file_name||d.title||'초고')} · ${fmt(d.created_at)} · 내가 올림</span><button class="btn s" onclick="myDraftDel('${d.id}')">🗑 올리기 취소</button></div>`).join('')}
+ ${L.some(d=>d.uploaded_by!==ME.id)?'<p class="hint">교수자가 올린 파일은 지울 수 없지만, 새로 올리면 내 파일이 맨 위에 보입니다.</p>':''}
  <label class="btn">⬆ 새 초고 올리기 (.docx · .hwpx · .pdf · .txt)<input type="file" accept=".docx,.hwpx,.txt,.md,.hwp,.pdf" hidden onchange="myDraftUp(this.files[0])"></label></div>`}
+async function myDraftDel(id){if(!confirm('내가 올린 이 초고 파일을 취소(삭제)할까요? 취소한 뒤 다시 올릴 수 있습니다.'))return;const r=await db.from('drafts').delete().eq('id',id);if(r.error)return toast('취소 실패: '+r.error.message);DBODY&&delete DBODY[id];await loadDrafts(ME.class_code);toast('올린 초고를 취소했습니다.');render()}
 async function myDraftUp(f){if(!f)return;let text;try{text=(await readAnyFile(f)).trim()}catch(e){return toast(e.message)}if(!text)return toast('내용이 비어 있습니다.');
  const first=text.split('\n')[0].trim();const r=await db.from('drafts').insert({class_code:ME.class_code,owner_name:ME.name,student:ME.id,title:first.length<=80?first:f.name,body:text,chars:text.length,file_name:f.name,uploaded_by:ME.id});
  if(r.error)return toast('올리기 실패: '+r.error.message);await loadDrafts(ME.class_code);toast('새 초고를 올렸습니다. 동료에게 이 파일이 먼저 보입니다.');render()}
@@ -1519,7 +1546,7 @@ function stepMeet(){
     <p class="hint" style="margin-top:8px"><b>토의 질문</b></p><ol class="mq">${MEET_Q.map(x=>`<li>${x}</li>`).join('')}</ol>`:''}`}</div></div></div>
  `+meetNotesCard()+nextBtn(12);
 }
-function meetNotesCard(){return `<div class="card"><h3>📝 내 차례에 말로 새로 들은 의견</h3><p class="hint">서면 메모에 없던 의견을 <b>누가 · 무엇을</b> 말했는지 짧게 적으세요 (10자 이상). 9단계 ‘받은 의견에 답하기’와 10단계 수정개요에서 함께 봅니다.</p>
+function meetNotesCard(){return `<div class="card"><h3>📝 내 차례에 말로 새로 들은 의견</h3>${SAVEHINT('메모가 길어지면')}<p class="hint">서면 메모에 없던 의견을 <b>누가 · 무엇을</b> 말했는지 짧게 적으세요 (10자 이상). 9단계 ‘받은 의견에 답하기’와 10단계 수정개요에서 함께 봅니다.</p>
  <textarea class="t" rows="4" maxlength="1000" placeholder="예: 김하늘 — 4단락이 중심 주장과 거리가 멀다고 함. 결론 앞으로 옮기자는 의견." oninput="S.meetNotes=this.value;save();renderNav()">${esc(S.meetNotes||'')}</textarea></div>`}
 /* ===== 조 편성 (화살표 순서 지정 동료) ===== */
 let GROUP=null,RTARGET=null;
@@ -1576,7 +1603,7 @@ function studentRows(){
   const drStarted=(TD.dr||[]).some(r=>r.reviewer===st.id),asg=(TD.assign||[]).find(a=>a.reviewer===st.id);
   const flags=[];if(!D||!gn)flags.push('nobody');else if(gp<gn)flags.push('gist');
   if(D&&gn&&!(pr&&pr.shared))flags.push('share');const rt=TD.roster&&TD.roster.some(x=>x.student===st.id)?rosterCompute(TD.roster,st.id).target:null;if(!drStarted&&!asg&&!rt)flags.push('noreview');
-  if(!(TD.info[st.id]))flags.push('info');
+  if(!(TD.info[st.id]))flags.push('info');if((TD.info[st.id]||{}).note_to_teacher)flags.push('note');
   if((TD.roster||[]).some(x=>x.class_code===st.class_code)&&!(TD.roster||[]).some(x=>x.student===st.id))flags.push('roster');
   if(pl.steps.includes(12)&&D&&!f[12])flags.push('meet');
   if((pl.steps.includes(9)||pl.steps.includes(12))&&pr&&!TD.rtMissing){const isStu=id=>PEOPLE[id]&&PEOPLE[id].role==='student'&&id!==st.id;
@@ -1603,7 +1630,9 @@ function teacherRates(uid){
  <div class="card"><h3>이 학생의 피드백이 받은 평가</h3>${tb(got,'평가한 학생')}</div>
  <div class="card"><h3>이 학생이 동료 피드백에 준 평가</h3>${tb(gave,'평가받은 동료')}</div>`;
 }
-const NEED=[['gist','✏️ 요지 미완성'],['share','🔒 요약문 미공개 (동료가 메모 못 함)'],['noreview','👥 8단계 검토 대상 없음 (배정·선택 안 함)'],['nobody','📄 본문 미입력'],['info','🪪 학과·학번 미입력'],['roster','🧩 조 명단에 연결 안 됨 (오늘 활동 메뉴에서 연결)'],['meet','🗣 조 모임 메모 미작성'],['rate','⭐ 동료 피드백 도움 평가 미완료 (집에서)']];
+const NEED=[['note','💬 교수자에게 한 마디 남김'],['gist','✏️ 요지 미완성'],['share','🔒 요약문 미공개 (동료가 메모 못 함)'],['noreview','👥 8단계 검토 대상 없음 (배정·선택 안 함)'],['nobody','📄 본문 미입력'],['info','🪪 학과·학번 미입력'],['roster','🧩 조 명단에 연결 안 됨 (오늘 활동 메뉴에서 연결)'],['meet','🗣 조 모임 메모 미작성'],['rate','⭐ 동료 피드백 도움 평가 미완료 (집에서)']];
+function notesCard(rows){const L=rows.filter(r=>(TD.info[r.st.id]||{}).note_to_teacher).sort((a,b)=>String(TD.info[b.st.id].note_at||'').localeCompare(String(TD.info[a.st.id].note_at||'')));if(!L.length)return '';
+ return `<div class="card tnotes"><h3>💬 학생이 교수자에게 남긴 말 · ${L.length}명</h3><p class="hint">성찰 단계 마지막 칸입니다. 학생만 쓰고 교수자만 봅니다. 학생이 취소하면 사라집니다.</p>${L.map(r=>{const i=TD.info[r.st.id];return `<div class="tnote"><div class="row" style="justify-content:space-between"><b>${r.pr?`<a href="#" onclick="openStudent('${r.pr.id}');return false">${esc(r.st.name)}</a>`:esc(r.st.name)}</b><span class="hint">${esc(fmt(i.note_at))}</span></div><div>${esc(i.note_to_teacher).replace(/\n/g,'<br>')}</div></div>`}).join('')}</div>`}
 function needPanel(rows){
  const groups=NEED.map(([k,t])=>[t,rows.filter(r=>r.flags.includes(k))]).filter(([,L])=>L.length);
  if(!rows.length)return '';
@@ -1625,7 +1654,7 @@ function teacherDash(){
  return heroT('학생 현황','학생별 진행률과 학습 기록을 확인하고, 글에 메모와 피드백을 남깁니다.')+`
  ${!LIVE?'<div class="notice a">체험 모드입니다. 오른쪽 위에서 학생 계정으로 바꾸면 학생 화면을, 다시 선민서(교수자)로 돌아오면 그 결과를 이곳에서 볼 수 있습니다.</div>':''}
  <div class="row" style="margin-bottom:12px"><select class="t" style="width:auto" onchange="UI.tclass=this.value;render()"><option value="">전체 분반</option>${CLASSES.map(c=>`<option value="${esc(c.code)}" ${UI.tclass===c.code?'selected':''}>${esc(c.name)}</option>`).join('')}</select><button class="btn s" onclick="tgo('dash')">↻ 새로고침</button><button class="btn s" onclick="dlCSV()">⬇ 현황표 (.csv)</button></div>
- ${needPanel(rows)}
+ ${notesCard(rows)}${needPanel(rows)}
  <div class="row" style="justify-content:space-between;margin:4px 0 8px"><b>전체 학생 (${rows.length}명)</b><button class="btn s" onclick="UI.allCols=!UI.allCols;render()">${UI.allCols?'핵심 칸만 보기':'모든 칸 보기'}</button></div>
  <div class="card ${UI.allCols?'':'slim'}"><div style="overflow:auto"><table class="tb"><tr><th>학생</th><th>분반</th><th>진행률</th><th>오늘 할 일</th><th>다음 할 단계</th><th>요지 완성</th><th>AI 지적 판단</th><th>받은 의견 답변</th><th>동료 검토</th><th>초고 검토<br>(함/받음)</th><th>피드백 도움도 🔒<br>(평균·건수)</th><th>공개</th><th>상태</th><th>최근 저장</th><th></th></tr>
  ${rows.length?rows.map(r=>`<tr><td><b>${esc(r.st.name)}</b>${(()=>{const x=(TD.roster||[]).find(y=>y.student===r.st.id);return x?` <span class="pill">${x.grp}조</span>`:''})()}${r.dept||r.sno?`<div class="hint" style="font-size:12px;white-space:nowrap">${esc(r.dept)} · ${esc(r.sno)}</div>`:'<div class="hint" style="font-size:12px">학과·학번 미입력</div>'}</td><td>${esc((CLASSES.find(c=>c.code===r.st.class_code)||{}).name||r.st.class_code||'')}</td><td><div class="progress" style="margin:4px 0;width:80px"><i style="width:${r.pct}%"></i></div>${r.pct}%</td><td>${r.plan||'<span class="hint">—</span>'}</td><td>${esc(r.cur)}</td><td>${r.gist}</td><td>${r.ai}</td><td>${r.resp}</td><td>${r.rev}건</td><td>${r.drg} / ${r.drr}</td><td>${r.hN?`<b>${r.hAvg}</b> · ${r.hN}건`:'—'}${r.hGiven?`<div class="hint" style="font-size:12px;white-space:nowrap">반영 ${r.hApp}/${r.hGiven}${r.hEnd?' · 👍'+r.hEnd:''}</div>`:''}</td><td>${r.shared?'공개':'—'}</td><td>${esc(r.status)}</td><td class="hint">${esc(r.upd)}</td><td>${r.pr?`<button class="btn s p" onclick="openStudent('${r.pr.id}')">열기</button>`:''}</td></tr>`).join(''):'<tr><td colspan="15" class="hint">아직 가입한 학생이 없습니다. ‘분반·참여 코드’에서 코드를 확인해 학생들에게 알려 주세요.</td></tr>'}</table></div></div>
@@ -1636,6 +1665,7 @@ function teacherStudent(){
  const t=UI.tabT,D=Object.assign(blankData(),VIEW.project.data);
  return `<button class="back" onclick="VIEW=null;CUR=null;tgo('dash')">← 학생 현황</button>
  ${heroT(esc(nameOf(VIEW.project.owner))+' 학생의 기록',(()=>{const i=TD.info[VIEW.project.owner];return (i?esc(i.dept)+' · '+esc(i.student_no)+' · ':'')})()+esc(D.title||'제목 없음')+' · '+esc(VIEW.project.status))}
+${(()=>{const i=TD.info[VIEW.project.owner];return i&&i.note_to_teacher?`<div class="notice a">💬 <b>교수자에게 한 마디</b> <span class="hint">${esc(fmt(i.note_at))}</span><br>${esc(i.note_to_teacher).replace(/\n/g,'<br>')}</div>`:''})()}
  <div class="tabs"><button class="${t==='rec'?'on':''}" onclick="UI.tabT='rec';render()">📚 학습 기록</button><button class="${t==='doc'?'on':''}" onclick="UI.tabT='doc';render()">📝 글에 메모하기</button><button class="${t==='fb'?'on':''}" onclick="UI.tabT='fb';render()">🧾 종합 피드백</button><button class="${t==='dr'?'on':''}" onclick="UI.tabT='dr';render()">📋 초고 동료 검토</button><button class="${t==='rt'?'on':''}" onclick="UI.tabT='rt';render()">🔒 피드백 평가·추천</button></div><div class="row" style="justify-content:flex-end;margin:-6px 0 10px"><button class="btn s" onclick="resetPw('${VIEW.project.owner}')">🔑 이 학생 비밀번호 초기화</button></div>
  ${t==='rec'?`<div class="row" style="margin-bottom:10px"><button class="btn s" onclick="viewPortfolio(VIEW)">📄 보기·PDF</button><button class="btn s" onclick="dlPortfolio(VIEW)">⬇ 이 학생 기록 Word(.docx)</button></div><div class="preview">${portfolioBody(D,VIEW,(TD.dr||[]).filter(r=>r.author===VIEW.project.owner))}</div>`:t==='doc'?docView(VIEW,'teacher'):t==='dr'?teacherDR(VIEW.project.owner):t==='rt'?teacherRates(VIEW.project.owner):fbForm(VIEW)}`;
 }

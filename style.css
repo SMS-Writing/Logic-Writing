@@ -584,3 +584,10 @@ header .brand i.prog{display:block;font-style:normal;font-size:11px;font-weight:
 @media (max-width:640px){header .brand i.prog{font-size:10px}}
 .progline{background:var(--gold-soft);border-left:4px solid var(--gold);border-radius:8px;padding:10px 14px}
 @media (max-width:640px){header .brand b+span{display:none}header .brand b{font-size:15px}}
+
+/* 다른 파일에 저장 안내 · 교수자에게 한 마디 */
+.notice.savehint{background:#eef6ff;border-color:#b9d3f0;color:#1d3f66;font-size:14px;margin:8px 0 10px}
+.toteacher{margin-top:18px;padding-top:14px;border-top:1px dashed var(--line)}
+.toteacher textarea{background:#fffdf5}
+.tnotes .tnote{border:1px solid var(--line);border-left:4px solid var(--gold);border-radius:10px;padding:10px 12px;margin-top:8px;background:#fffdf5;line-height:1.6}
+.ratebox .rb-x{margin-top:6px}
