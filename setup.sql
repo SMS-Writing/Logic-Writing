@@ -313,3 +313,69 @@ drop policy if exists pr_upd on public.peer_ratings;
 create policy pr_upd on public.peer_ratings for update to authenticated using (rater = auth.uid()) with check (rater = auth.uid());
 drop policy if exists pr_del on public.peer_ratings;
 create policy pr_del on public.peer_ratings for delete to authenticated using (rater = auth.uid());
+
+-- ---------------------------------------------------------------------
+-- 오늘 활동 · 짝 배정 · 교수자 추천 · 비밀번호 초기화 (2026-12-02 추가)
+-- ---------------------------------------------------------------------
+-- 오늘 활동: 교수자가 분반별로 정하고, 그 분반 학생이 읽음
+create table if not exists public.class_plan(
+  code text primary key references public.classes(code) on delete cascade,
+  steps int[] not null default '{}',
+  note text not null default '',
+  updated_at timestamptz not null default now()
+);
+grant select, insert, update, delete on public.class_plan to authenticated;
+alter table public.class_plan enable row level security;
+drop policy if exists cp_sel on public.class_plan;
+create policy cp_sel on public.class_plan for select to authenticated using (public.is_teacher() or code = public.my_class());
+drop policy if exists cp_all on public.class_plan;
+create policy cp_all on public.class_plan for all to authenticated using (public.is_teacher()) with check (public.is_teacher());
+
+-- 8단계 짝 배정: 교수자가 정하고, 검토자 본인만 자기 배정을 읽음
+create table if not exists public.peer_assign(
+  reviewer uuid primary key references public.profiles(id) on delete cascade,
+  author uuid not null references public.profiles(id) on delete cascade,
+  class_code text not null,
+  updated_at timestamptz not null default now()
+);
+grant select, insert, update, delete on public.peer_assign to authenticated;
+alter table public.peer_assign enable row level security;
+drop policy if exists pa_sel on public.peer_assign;
+create policy pa_sel on public.peer_assign for select to authenticated using (public.is_teacher() or reviewer = auth.uid());
+drop policy if exists pa_all on public.peer_assign;
+create policy pa_all on public.peer_assign for all to authenticated using (public.is_teacher()) with check (public.is_teacher());
+
+-- 교수자 추천(좋은 피드백): 교수자가 표시하고, 같은 분반 학생이 배지로 봄
+create table if not exists public.endorsements(
+  id uuid primary key default gen_random_uuid(),
+  teacher uuid not null references public.profiles(id) on delete cascade,
+  reviewer uuid not null references public.profiles(id) on delete cascade,
+  kind text not null check (kind in ('memo','feedback','draft')),
+  target text not null,
+  created_at timestamptz not null default now(),
+  unique(kind, target)
+);
+grant select, insert, delete on public.endorsements to authenticated;
+alter table public.endorsements enable row level security;
+drop policy if exists en_sel on public.endorsements;
+create policy en_sel on public.endorsements for select to authenticated
+  using (public.is_teacher() or exists(select 1 from public.profiles p where p.id = reviewer and p.class_code = public.my_class()));
+drop policy if exists en_ins on public.endorsements;
+create policy en_ins on public.endorsements for insert to authenticated with check (public.is_teacher() and teacher = auth.uid());
+drop policy if exists en_del on public.endorsements;
+create policy en_del on public.endorsements for delete to authenticated using (public.is_teacher());
+
+-- 교수자가 학생 비밀번호를 임시 비밀번호로 초기화
+create extension if not exists pgcrypto with schema extensions;
+create or replace function public.teacher_reset_password(p_uid uuid, p_pw text) returns void
+language plpgsql security definer set search_path = public, extensions, auth as $$
+begin
+  if not public.is_teacher() then raise exception '교수자만 할 수 있습니다'; end if;
+  if not exists(select 1 from public.profiles where id = p_uid and role = 'student') then raise exception '학생 계정이 아닙니다'; end if;
+  if length(coalesce(p_pw,'')) < 8 then raise exception '비밀번호는 8자 이상이어야 합니다'; end if;
+  update auth.users set encrypted_password = extensions.crypt(p_pw, extensions.gen_salt('bf')), updated_at = now() where id = p_uid;
+end $$;
+revoke all on function public.teacher_reset_password(uuid, text) from public, anon;
+grant execute on function public.teacher_reset_password(uuid, text) to authenticated;
+
+notify pgrst, 'reload schema';

@@ -135,9 +135,26 @@ async function afterLogin(){
   if(!MYP)MYP=await q(db.from('projects').insert({owner:ME.id,class_code:ME.class_code,data:blankData(),shared:false,status:'진행 중'}).select().single());
   S=Object.assign(blankData(),MYP.data||{});if(!S.author)S.author=ME.name;
   MY=await loadCtx(MYP.id);await loadMyReviews();await loadDR();await loadInfo();await loadRatings();
+  await loadPlan(ME.class_code);await loadAssign();await loadEndorse();
   if(LIVE&&!INFO&&!INFO_MISSING){renderWho();renderNav();return showInfo(false)}
+  const t=planStart();if(t!==null&&t!==S.step){await go(t);return}
  }
  render();window.scrollTo(0,0);
+}
+/* ===== 오늘 활동 (교수자가 분반별로 지정) ===== */
+let PLAN={steps:[],note:''},PLAN_MISSING=false,PLANS={};
+async function loadPlan(code){
+ const r=await db.from('class_plan').select('*').eq('code',code).maybeSingle();
+ if(r.error){PLAN_MISSING=true;PLAN={steps:[],note:''};return}
+ PLAN=r.data?{steps:(r.data.steps||[]).filter(n=>n>=1&&n<=11),note:r.data.note||''}:{steps:[],note:''};
+}
+const inPlan=i=>PLAN.steps.length>0&&PLAN.steps.includes(i);
+function planStart(){if(!PLAN.steps.length||inPlan(S.step))return null;const f=doneFlags(S,MY,MYREV.n,MYDR);const t=PLAN.steps.find(i=>!f[i]);return t===undefined?null:t}
+function planBar(){
+ if(!PLAN.steps.length)return '';
+ const f=doneFlags(S,MY,MYREV.n,MYDR),all=PLAN.steps.every(i=>f[i]);
+ return `<div class="planbar"><div class="pb-h"><b>📌 오늘 할 일</b>${PLAN.note?`<span>${esc(PLAN.note)}</span>`:''}${all?'<em>모두 끝! 🎉</em>':''}</div>
+ <div class="pchips">${PLAN.steps.map((i,k)=>`${k?'<span class="parr">→</span>':''}<button class="pchip ${f[i]?'done':''} ${S.step===i?'cur':''}" onclick="go(${i})"><i>${f[i]?'✓':i}</i>${JLAB[i]}</button>`).join('')}</div></div>`;
 }
 async function loadCtx(pid){
  const [project,comments,feedback,reader]=await Promise.all([
@@ -241,8 +258,16 @@ function showInfo(edit){
   <label class="f">학과</label><input class="t" id="au_dept" value="${esc(INFO?INFO.dept:'')}" placeholder="예: 국어국문학과">
   <label class="f">학번</label><input class="t" id="au_sno" inputmode="numeric" value="${esc(INFO?INFO.student_no:'')}" placeholder="예: 2026123456">
   <div class="row" style="margin-top:14px"><button class="btn p" onclick="saveInfo()">저장하고 계속</button>${edit?'<button class="btn" onclick="render()">취소</button>':''}</div>
-  ${edit?'':'<p class="hint" style="margin-top:8px">이름을 잘못 입력했다면 교수자에게 알려 주세요.</p>'}</div></div>`;
+  ${edit?'':'<p class="hint" style="margin-top:8px">이름을 잘못 입력했다면 교수자에게 알려 주세요.</p>'}</div>
+  ${edit?`<div class="card"><h3>비밀번호 변경</h3><label class="f">새 비밀번호 (8자 이상)</label><input class="t" type="password" id="pw1" autocomplete="new-password"><label class="f">새 비밀번호 확인</label><input class="t" type="password" id="pw2" autocomplete="new-password">
+  <div class="row" style="margin-top:12px"><button class="btn p" onclick="changePw()">비밀번호 바꾸기</button></div><p class="hint" style="margin-top:8px">비밀번호를 잊어 로그인할 수 없다면 교수자에게 초기화를 부탁하세요.</p></div>`:''}</div>`;
 }
+function showPwOnly(){$('#main').innerHTML=`<div class="authwrap"><div class="card"><h3>비밀번호 변경</h3><label class="f">새 비밀번호 (8자 이상)</label><input class="t" type="password" id="pw1" autocomplete="new-password"><label class="f">새 비밀번호 확인</label><input class="t" type="password" id="pw2" autocomplete="new-password"><div class="row" style="margin-top:12px"><button class="btn p" onclick="changePw()">비밀번호 바꾸기</button><button class="btn" onclick="render()">돌아가기</button></div></div></div>`}
+async function changePw(){const a=$('#pw1').value,b=$('#pw2').value;
+ if(a.length<8)return toast('비밀번호는 8자 이상으로 정하세요.');if(a!==b)return toast('두 비밀번호가 다릅니다.');
+ if(!LIVE)return toast('체험 모드에서는 비밀번호를 바꾸지 않습니다.');
+ const {error}=await db.auth.updateUser({password:a});if(error)return toast('변경 실패: '+error.message);
+ $('#pw1').value='';$('#pw2').value='';toast('비밀번호를 바꿨습니다. 다음 로그인부터 새 비밀번호를 쓰세요.')}
 async function saveInfo(){
  const ie=infoErr(false);if(ie)return toast(ie);
  const row={id:ME.id,dept:$('#au_dept').value.trim(),student_no:$('#au_sno').value.trim(),updated_at:new Date().toISOString()};
@@ -290,25 +315,34 @@ function renderWho(){
   const us=db._users();
   $('#who').innerHTML=`<span class="demo">체험 모드</span><span class="hint">체험 계정</span><select onchange="demoSwitch(this.value)">${us.map(u=>`<option value="${u.id}" ${u.id===ME.id?'selected':''}>${esc(u.name)} (${u.role==='teacher'?'교수자':'학생'})</option>`).join('')}</select><span id="saved"></span>`;
  }else{
-  $('#who').innerHTML=`<span class="chip"><b>${esc(ME.name)}</b> · ${rl}${cls?' · '+esc(cls):''}</span>${ME.role==='student'&&!INFO_MISSING?'<button class="btn s" onclick="showInfo(true)">내 정보</button>':''}<button class="btn s" onclick="logout()">로그아웃</button><span id="saved"></span>`;
+  $('#who').innerHTML=`<span class="chip"><b>${esc(ME.name)}</b> · ${rl}${cls?' · '+esc(cls):''}</span>${ME.role==='student'&&!INFO_MISSING?'<button class="btn s" onclick="showInfo(true)">내 정보</button>':ME.role==='teacher'?'<button class="btn s" onclick="showPwOnly()">비밀번호</button>':''}<button class="btn s" onclick="logout()">로그아웃</button><span id="saved"></span>`;
  }
 }
 async function demoSwitch(id){if(debouncers.save){clearTimeout(debouncers.save);if(S&&MYP)await db.from('projects').update({data:S,status:S.status,shared:MYP.shared}).eq('id',MYP.id)}db._setMe(id);ME=db._me();await afterLogin()}
 async function demoReset(k){if(!confirm('체험 데이터를 처음 상태로 되돌릴까요?'))return;db._reset(k);ME=db._me();await afterLogin()}
+function recvCount(){if(!MY)return 0;return MY.comments.filter(c=>!c.auto&&c.author!==ME.id).length+MY.feedback.length+((MYDR&&MYDR.received)||[]).filter(r=>r.summary&&r.summary.submitted).length}
+function newRecv(){const k='aidt-seen9-'+ME.id,n=recvCount();let seen=0;try{seen=+localStorage.getItem(k)||0;if(S.step===9){localStorage.setItem(k,n);return 0}}catch(e){}return Math.max(0,n-seen)}
 function renderNav(){
  const fl=$('#flow');
  if(ME.role==='teacher'){
   $('#gprog').style.display='none';
   fl.innerHTML=`<div class="flowin"><div class="ph"><div class="ph-t"><b style="background:#1f4e9c"></b>교수자</div><div class="ph-s">
-   <button class="fs wide ${UI.tpage!=='classes'?'on':''}" onclick="tgo('dash')"><i>★</i><span>학생 현황</span></button>
+   <button class="fs wide ${UI.tpage==='dash'?'on':''}" onclick="tgo('dash')"><i>★</i><span>학생 현황</span></button>
+   <button class="fs wide ${UI.tpage==='plan'?'on':''}" onclick="tgo('plan')"><i>📌</i><span>오늘 활동·짝 배정</span></button>
    <button class="fs wide ${UI.tpage==='classes'?'on':''}" onclick="tgo('classes')"><i>#</i><span>분반·참여 코드</span></button></div></div></div>`;
   return;
  }
  const f=doneFlags(S,MY,MYREV.n,MYDR);
- const item=i=>`<button class="fs ${S.step===i?'on':''} ${f[i]?'done':''} ${STEPS[i].give?'give':''} ${STEPS[i].recv?'recv':''}" onclick="go(${i})" title="${i}. ${STEPS[i].t}"><i>${f[i]?'✓':i}</i><span>${STEPS[i].give?'✍️ ':STEPS[i].recv?'📥 ':''}${JLAB[i]}</span></button>`;
+ const nw=newRecv();
+ const item=i=>`<button class="fs ${i===9&&nw?'newdot':''} ${S.step===i?'on':''} ${f[i]?'done':''} ${PLAN.steps.length&&!inPlan(i)?'off':''} ${inPlan(i)?'today':''} ${STEPS[i].give?'give':''} ${STEPS[i].recv?'recv':''}" onclick="go(${i})" title="${i}. ${STEPS[i].t}"><i>${f[i]?'✓':i}</i><span>${STEPS[i].give?'✍️ ':STEPS[i].recv?'📥 ':''}${JLAB[i]}</span></button>`;
  fl.innerHTML=`<div class="flowin"><button class="fintro ${S.step===0?'on':''}" onclick="go(0)" title="학습 안내"><i>i</i><span>안내</span></button>
   ${PHASES.map(([r,t,ids,c,sh],k)=>`${k?'<span class="farrow">›</span>':''}<div class="ph ${ids.includes(S.step)?'cur':''}"><div class="ph-t"><b style="background:${c}"></b>${r}. <span class="pl">${t}</span><span class="ps">${sh}</span><em>${ids.filter(i=>f[i]).length}/${ids.length}</em></div><div class="ph-s">${ids.map(item).join('')}</div></div>`).join('')}</div>
-  <div class="fnow">${S.step?`${S.step}단계 · ${STEPS[S.step].t}`:'학습 안내'}</div>`;
+  <div class="fnow">${S.step?`${S.step}단계 · ${STEPS[S.step].t}`:'학습 안내'}</div>
+  <button class="fmini" onclick="UI.flowOpen=!UI.flowOpen;renderNav()" aria-expanded="${!!UI.flowOpen}">
+   <span class="fm-now"><b>${S.step?S.step+'단계':'안내'}</b> ${S.step?STEPS[S.step].t:'학습 안내'}${f[S.step]&&S.step?' ✓':''}</span>
+   <span class="fm-dots">${STEPS.slice(1).map((x,j)=>`<i class="${f[j+1]?'d':''} ${S.step===j+1?'c':''}"></i>`).join('')}</span>
+   ${nw?'<span class="fm-new" onclick="event.stopPropagation();go(9)">● 새 의견</span>':''}<span class="fm-tog">${UI.flowOpen?'접기 ▴':'전체 단계 ▾'}</span></button>`;
+ fl.classList.toggle('open',!!UI.flowOpen);
  const on=fl.querySelector('.fs.on');if(on&&fl.scrollWidth>fl.clientWidth)on.scrollIntoView({inline:'center',block:'nearest'});
  const now=new Set(f.map((v,i)=>v?i:-1).filter(i=>i>0));
  if(DONE_SEEN){const nw=[...now].filter(i=>!DONE_SEEN.has(i));if(nw.length)toast(`🎉 ${nw[0]}단계 ‘${STEPS[nw[0]].t}’ 완료! 잘하고 있어요.`,true)}
@@ -321,15 +355,20 @@ function toolsHTML(){
 }
 async function go(n){
  if(locked(n))toast(n===5?'AI 단계는 중심 주장·모든 단락의 요지·논증 요소를 완성해야 열립니다.':'먼저 5단계에서 AI에게 질문하세요.');
- S.step=n;UI.sel=null;UI.pending=null;$('#selbtn').style.display='none';save();
+ S.step=n;UI.sel=null;UI.pending=null;UI.flowOpen=false;$('#selbtn').style.display='none';save();
  if(n===7){VIEW=null;PEERS=await q(db.from('projects').select('*').eq('shared',true).neq('owner',ME.id).order('updated_at',{ascending:false}));PEERS=PEERS.filter(p=>p.class_code===ME.class_code)}
  if(n>=8&&n<=11){MY=await loadCtx(MYP.id);await loadDR()}
  if(n===8)await loadCounts();
  render();window.scrollTo(0,0);
 }
-function head(i,concept,open){const s=STEPS[i],dn=stepDone(i);return `<section class="hero">${dn&&i>0?'<span class="ribbon">✓ 완료한 단계</span>':''}<div class="htext"><span class="hstep">${i?i+'단계 · '+s.g.replace(/^[ⅠⅡⅢⅣ]+\. /,''):'시작하기'}${s.core?' · 핵심 활동':''}</span>${s.give?'<span class="hstep hrole">✍️ 내가 동료를 검토하는 페이지</span>':s.recv?'<span class="hstep hrole">📥 내가 받은 검토를 보는 페이지</span>':''}<h2>${s.t}</h2><p class="lead">${s.goal}</p><p class="cheer">✦ ${CHEER[i]}</p></div><div class="hart">${ART.hero(i)}</div></section>${concept?`<details class="concept" ${open?'open':''}><summary>개념 익히기</summary>${concept}</details>`:''}`}
+function head(i,concept,open){const s=STEPS[i],dn=stepDone(i);return `<section class="hero">${dn&&i>0?'<span class="ribbon">✓ 완료한 단계</span>':''}<div class="htext"><span class="hstep">${i?i+'단계 · '+s.g.replace(/^[ⅠⅡⅢⅣ]+\. /,''):'시작하기'}${s.core?' · 핵심 활동':''}</span>${s.give?'<span class="hstep hrole">✍️ 내가 동료를 검토하는 페이지</span>':s.recv?'<span class="hstep hrole">📥 내가 받은 검토를 보는 페이지</span>':''}<h2>${s.t}</h2><p class="lead">${s.goal}</p><p class="cheer">✦ ${CHEER[i]}</p></div><div class="hart">${ART.hero(i)}</div></section>${concept?`<details class="concept" ${open&&!seenConcept(i)&&!isPhone()?'open':''}><summary>개념 익히기</summary>${concept}</details>`:''}`}
+const isPhone=()=>window.innerWidth<=640;
+function seenConcept(i){const k='aidt-concept-'+(ME&&ME.id)+'-'+i;let v=false;try{v=!!localStorage.getItem(k);localStorage.setItem(k,'1')}catch(e){}return v}
 function heroT(t,lead){return `<section class="hero"><div class="htext"><span class="hstep">교수자</span><h2>${t}</h2><p class="lead">${lead}</p></div><div class="hart">${ART.hero('t')}</div></section>`}
-function nextBtn(i){return i<11?`<div class="row" style="margin-top:18px">${i>0?`<button class="btn" onclick="go(${i-1})">← 이전</button>`:''}<button class="btn p" onclick="go(${i+1})">다음: ${STEPS[i+1].t} →</button></div>`:''}
+function nextBtn(i){
+ if(inPlan(i)){const k=PLAN.steps.indexOf(i),nx=PLAN.steps[k+1];
+  return `<div class="row" style="margin-top:18px">${k>0?`<button class="btn" onclick="go(${PLAN.steps[k-1]})">← 이전: ${STEPS[PLAN.steps[k-1]].t}</button>`:''}${nx!==undefined?`<button class="btn p" onclick="go(${nx})">오늘 할 일 다음: ${STEPS[nx].t} →</button>`:`<span class="notice i" style="margin:0">📌 오늘 할 일의 마지막 단계입니다. 마치면 교수자의 안내를 기다리세요.</span>`}</div>`}
+ return i<11?`<div class="row" style="margin-top:18px">${i>0?`<button class="btn" onclick="go(${i-1})">← 이전</button>`:''}<button class="btn p" onclick="go(${i+1})">다음: ${STEPS[i+1].t} →</button></div>`:''}
 
 /* ================= 0. 안내 ================= */
 function step0(){
@@ -431,12 +470,13 @@ function step3(){
  <p>해당 요소가 없으면 <b>‘없음’</b>이라고 쓰세요. ‘없음’이 많은 단락, 특히 <b>전제를 찾지 못한 근거 단락</b>과 <b>반론 없는 글</b>이 다음 단계의 점검 대상입니다. 원문 문장을 옮기지 말고 요약해서 쓰세요.</p>`,true)+`
  <div class="row" style="justify-content:space-between"><b id="acount">진행: ${done} / ${S.paras.length} 단락</b></div>
  <div class="progress"><i id="aprog" style="width:${done/S.paras.length*100}%"></i></div>
- ${S.paras.map((p,i)=>`<div class="card"><div class="pcard">
+ ${S.paras.map((p,i)=>`<details class="card pacc" ${accOpen('a3',i,S.paras.findIndex(x=>!anOK(x)))?'open':''} ontoggle="UI.a3=UI.a3||{};UI.a3[${i}]=this.open"><summary><span class="pno">${i+1}</span><span class="pacc-t">${esc(cut(p.gist||'요지 미작성',38))}</span><em class="${anOK(p)?'ok':''}">${anOK(p)?'✓ 완료':AN.filter(([k])=>len(p.an[k])).length+'/'+AN.length}</em></summary><div class="pcard">
   <div><div class="ptxt"><span class="pno">${i+1}</span>${esc(p.text)}</div>
    <div class="gistbox"><small>주장(요지) · ${esc(p.role||'역할 미선택')}</small>${p.gist?esc(p.gist):'<i class="hint">2단계에서 요지를 먼저 쓰세요</i>'}</div></div>
   <div>${AN.map(([k,lab,h])=>`<div class="anrow"><label>${lab}<small>${h}</small></label><div><textarea class="t" rows="${k==='premise'?2:1}" maxlength="150" placeholder="${k==='premise'?'근거가 주장으로 이어지려면 무엇이 참이어야 하나?':'내 말로 요약, 없으면 ‘없음’'}" oninput="setAn(${i},'${k}',this.value)" ${NP}>${esc(p.an[k])}</textarea><div class="warnline" id="aw${i}${k}">${anWarn(p,k)}</div></div></div>`).join('')}</div>
- </div></div>`).join('')}`+nextBtn(3);
+ </div></details>`).join('')}`+nextBtn(3);
 }
+function accOpen(key,i,firstTodo){const m=UI[key];if(m&&m[i]!==undefined)return m[i];return i===(firstTodo<0?-1:firstTodo)}
 function anWarn(p,k){return lcs(p.an[k]||'',p.text)>=20?'원문 문장을 옮긴 것 같습니다. 요약해서 쓰세요.':''}
 function setAn(i,k,v){const p=S.paras[i];p.an=p.an||emptyAn();p.an[k]=v;save();const w=$('#aw'+i+k);if(w)w.textContent=anWarn(p,k);const done=S.paras.filter(anOK).length;$('#aprog').style.width=(done/S.paras.length*100)+'%';$('#acount').textContent=`진행: ${done} / ${S.paras.length} 단락`;renderNav()}
 
@@ -664,7 +704,7 @@ function cardHTML(c,owner,canResolve){
  const col=TAGS[c.tag]||'#999',paras=CUR.project.data.paras,orphan=!paras[c.p]||paras[c.p].text.indexOf(c.quote)<0,rl=roleOf(c,owner);
  const reps=CUR.replies.filter(r=>r.comment===c.id);
  return `<div class="ccard ${c.resolved?'res':''} ${UI.focusC===c.id?'focus':''}" id="cc_${c.id}" style="border-left-color:${col}" onmouseenter="hl('${c.id}',1)" onmouseleave="hl('${c.id}',0)">
-  <div class="hd"><span><span class="au">${c.auto?'표현 점검':esc(nameOf(c.author))}</span><span class="rolechip r-${rl}">${RLABEL[rl]}</span></span><span class="badge" style="background:${col}22;color:${col}">${esc(c.tag)}</span></div>
+  <div class="hd"><span><span class="au">${c.auto?'표현 점검':esc(nameOf(c.author))}</span><span class="rolechip r-${rl}">${RLABEL[rl]}</span>${endBadge('memo',c.id)}</span><span class="badge" style="background:${col}22;color:${col}">${esc(c.tag)}</span></div>
   <div class="q">${c.p+1}단락 · “${esc(cut(c.quote,70))}”${orphan?' <span style="color:#9b2c2c">(본문이 바뀌어 위치를 찾지 못함)</span>':''}</div>
   <div>${esc(c.body)}</div><div class="hint">${esc(fmt(c.created_at))}</div>
   ${reps.map(r=>{const rr=roleOf({author:r.author},owner);return `<div class="rep"><b>${esc(nameOf(r.author))}</b><span class="rolechip r-${rr}">${RLABEL[rr]}</span> ${esc(r.body)}</div>`}).join('')}
@@ -735,10 +775,15 @@ function step7(){
  return top+`<button class="back" onclick="VIEW=null;CUR=null;render()">← 동료 요약문 목록</button>`+sumReview(VIEW)+nextBtn(7);
 }
 function sumMemoList(ctx,p){
- return ctx.comments.filter(c=>isSum(c)&&c.p===p).map(c=>{const col=tagColor(c.tag);return `<div class="smemo" style="border-left-color:${col}"><span class="badge" style="background:${col}1f;color:${col}">${esc(c.tag)}</span> ${esc(c.body)} <span class="hint">· ${esc(nameOf(c.author))}</span>${c.author===ME.id||ME.role==='teacher'?` <button class="xbtn" onclick="delComment('${c.id}')" title="삭제">✕</button>`:''}</div>`}).join('');
+ return ctx.comments.filter(c=>isSum(c)&&c.p===p).map(c=>{const col=tagColor(c.tag);return `<div class="smemo" style="border-left-color:${col}"><span class="badge" style="background:${col}1f;color:${col}">${esc(c.tag)}</span> ${esc(c.body)} <span class="hint">· ${esc(nameOf(c.author))}</span>${ME.role==='teacher'?'':endBadge('memo',c.id)}${c.author===ME.id||ME.role==='teacher'?` <button class="xbtn" onclick="delComment('${c.id}')" title="삭제">✕</button>`:''}</div>`}).join('');
 }
-function sumInput(p){
- return `<div class="sinput"><select class="t" id="st_${p<0?'all':p}">${Object.keys(SUMTAGS).map(t=>`<option>${t}</option>`).join('')}</select><input class="t" id="sb_${p<0?'all':p}" maxlength="150" placeholder="${p<0?'요약문 전체에 대한 한 줄 메모':'이 요지에 대한 짧은 메모 (한두 문장)'}" onkeydown="if(event.key==='Enter')addSumMemo(${p})" ${NP}><button class="btn s p" onclick="addSumMemo(${p})">남기기</button></div>`;
+function sumInput(p){const k=p<0?'all':p;
+ if(UI.sOpen!==k)return `<button class="btn s smemo-add" onclick="UI.sOpen=${p<0?"'all'":p};render();setTimeout(()=>{const e=$('#sd_${k}');if(e)e.focus()},50)">＋ ${p<0?'요약문 전체에':'이 요지에'} 메모 남기기</button>`;
+ return `<div class="sinput3"><select class="t" id="st_${k}">${Object.keys(SUMTAGS).map(t=>`<option>${t}</option>`).join('')}</select>
+  <input class="t" id="sd_${k}" maxlength="80" placeholder="① 무엇이: ${p<0?'요약문 전체에서 눈에 띈 점':'이 요지에서 눈에 띈 점'}" ${NP}>
+  <input class="t" id="se_${k}" maxlength="80" placeholder="② 왜: 좋은 이유 또는 문제인 이유" ${NP}>
+  <input class="t" id="ss_${k}" maxlength="80" placeholder="③ 어떻게: 고칠 방향 제안 (좋은 점이면 생략 가능)" onkeydown="if(event.key==='Enter')addSumMemo(${p})" ${NP}>
+  <button class="btn s p" onclick="addSumMemo(${p})">남기기</button></div>`;
 }
 function sumReview(ctx){
  CUR=ctx;const D=ctx.project.data,P=D.paras||[];
@@ -751,8 +796,11 @@ function sumReview(ctx){
  </div>`;
 }
 async function addSumMemo(p){
- const k=p<0?'all':p,body=$('#sb_'+k).value.trim(),tag=$('#st_'+k).value;
- if(body.length<5)return toast('메모를 5자 이상 쓰세요.');
+ const k=p<0?'all':p,tag=$('#st_'+k).value,d=$('#sd_'+k).value.trim(),e=$('#se_'+k).value.trim(),sg=$('#ss_'+k).value.trim();
+ if(d.length<3)return toast('① 무엇이 눈에 띄었는지 쓰세요.');
+ if(e.length<5)return toast('② 왜 그런지 이유를 쓰세요.');
+ if(tag!=='좋은 점'&&sg.length<5)return toast('③ 어떻게 고치면 좋을지 방향을 제안하세요.');
+ const body=d+' — '+e+(sg?' → 제안: '+sg:'');UI.sOpen=null;
  await q(db.from('comments').insert({project:CUR.pid,author:ME.id,auto:false,p,quote:p<0?'§전체':'§요지',tag,body,resolved:false,resp:null}));
  await reloadCtx();
 }
@@ -779,7 +827,7 @@ const RESP_PH='이 의견을 어떻게 이해했는가? 왜 그렇게 판단했�
 function memoResp(){
  CUR=MY;const n=MY.comments.filter(c=>!noResp(c)),good=MY.comments.filter(noResp);if(!n.length&&!good.length)return '<p class="hint">아직 받은 메모가 없습니다.</p>';
  return (good.length?`<div class="notice o"><b>받은 칭찬</b><br>${good.map(c=>`· ${esc(memoWhere(c))} — ${esc(c.body)} <span class="hint">(${esc(nameOf(c.author))})</span>`).join('<br>')}</div>`:'')+n.map(c=>{const col=tagColor(c.tag),r=c.resp||{},rl=roleOf(c,MYP.owner);return `<div class="ccard" style="border-left-color:${col};margin-bottom:10px">
-  <div class="hd"><span><span class="au">${c.auto?'표현 점검':esc(nameOf(c.author))}</span><span class="rolechip r-${rl}">${RLABEL[rl]}</span></span><span class="badge" style="background:${col}22;color:${col}">${esc(c.tag)}</span></div>
+  <div class="hd"><span><span class="au">${c.auto?'표현 점검':esc(nameOf(c.author))}</span><span class="rolechip r-${rl}">${RLABEL[rl]}</span>${endBadge('memo',c.id)}</span><span class="badge" style="background:${col}22;color:${col}">${esc(c.tag)}</span></div>
   <div class="q">${esc(memoWhere(c))}</div><div>${esc(c.body)}</div>
   ${radios('m'+c.id,r.verdict,`(v=>setResp('c','${c.id}','verdict',v))`,VERD_PEER)}
   <textarea class="t" rows="2" placeholder="${RESP_PH}" oninput="setResp('c','${c.id}','plan',this.value)" ${NP}>${esc(r.plan||'')}</textarea></div>`}).join('')+memoRates();
@@ -789,7 +837,7 @@ function memoRates(){const T=rateTargets().filter(t=>t.kind==='memo');if(!T.leng
 function memoWhere(c){if(!isSum(c))return `${c.p+1}단락 · “${c.quote}”`;if(c.p<0)return '요약문 전체';const g=S&&S.paras[c.p]?S.paras[c.p].gist:'';return `${c.p+1}단락 요지${g?' · “'+cut(g,50)+'”':''}`}
 function fbResp(){
  if(!MY.feedback.length)return '<p class="hint">아직 받은 종합 피드백이 없습니다.</p>';
- return MY.feedback.map(f=>{const r=f.resp||{};return fbBox(f,MYP.owner)+`${radios('f'+f.id,r.verdict,`(v=>setResp('f','${f.id}','verdict',v))`,VERD_PEER)}
+ return MY.feedback.map(f=>{const r=f.resp||{};return fbBox(f,MYP.owner)+endBadge('feedback',f.id)+`${radios('f'+f.id,r.verdict,`(v=>setResp('f','${f.id}','verdict',v))`,VERD_PEER)}
   <textarea class="t" rows="3" placeholder="${RESP_PH}" oninput="setResp('f','${f.id}','plan',this.value)" ${NP}>${esc(r.plan||'')}</textarea>${rateBox('feedback',f.id,f.reviewer)}</div>`}).join('');
 }
 function setResp(kind,id,k,v){
@@ -878,6 +926,10 @@ function drGive(){
  const mine=MYDR.given[0];
  if(!mine){
   const mates=Object.values(PEOPLE).filter(p=>p.role==='student'&&p.class_code===ME.class_code&&p.id!==ME.id).sort((a,b)=>(DRCOUNT[a.id]||0)-(DRCOUNT[b.id]||0)||a.name.localeCompare(b.name));
+  const asg=ASSIGN&&PEOPLE[ASSIGN.author];
+  if(asg&&!UI.pickOther)return `<div class="card"><h3>📌 교수자가 배정한 검토 대상</h3><p style="font-size:18px;margin:6px 0 10px"><b>${esc(asg.name)}</b></p>
+   <p class="hint">LMS 토론 게시판에서 ${esc(asg.name)}의 초고 전체를 열어 두고 시작하세요.</p>
+   <div class="row" style="margin-top:10px"><button class="btn p" onclick="startDR('${asg.id}')">${esc(asg.name)}의 초고 검토 시작</button><button class="btn s" onclick="UI.pickOther=true;render()">다른 동료 고르기</button></div></div>`;
   return `<div class="card"><h3>검토할 동료 고르기</h3>
   <p class="hint">LMS 토론 게시판에서 초고를 읽을 동료 <b>1명</b>을 고르세요. 교수자가 짝을 정해 주었다면 그 동료를 고릅니다. 아직 검토를 받지 못한 동료(<b>0명</b>)를 먼저 골라 주세요.</p>
   ${mates.length?`<select class="t" id="dr_pick"><option value="">동료 선택</option>${mates.map(p=>`<option value="${p.id}">${esc(p.name)} · 받은 검토 ${DRCOUNT[p.id]||0}명</option>`).join('')}</select>
@@ -887,22 +939,26 @@ function drGive(){
  const qHTML=([id,qq])=>{const x=a[id]||{};return `<div class="pt" style="background:#fff"><div style="font-weight:600;font-size:14px">${qq}</div>
   <div class="judge">${RATE.map(([v,l])=>`<label><input type="radio" name="dr_${id}" ${x.r===v?'checked':''} onchange="setDrAns('${id}','r','${v}')"> ${l}</label>`).join('')}</div>
   ${x.r==='fix'?`<textarea class="t" rows="2" placeholder="어느 단락·문장에서 무엇이 문제인가? (10자 이상)" oninput="setDrAns('${id}','n',this.value)" ${NP}>${esc(x.n||'')}</textarea>`:''}</div>`};
- return `<div class="toggle" style="justify-content:space-between"><span><b>검토 대상: ${esc(nameOf(mine.author))}</b><br><span class="hint">LMS 토론 게시판에서 ${esc(nameOf(mine.author))}의 초고 전체를 열어 두고, 끝까지 읽은 뒤 작성하세요.</span></span><span>${sub?'<span class="lv h">제출함</span>':''} <button class="btn s" onclick="resetDR()">대상 바꾸기</button></span></div>
+ return `${ASSIGN&&ASSIGN.author!==mine.author&&PEOPLE[ASSIGN.author]?`<div class="notice w">교수자가 배정한 검토 대상은 <b>${esc(nameOf(ASSIGN.author))}</b>입니다. 지금은 ${esc(nameOf(mine.author))}를 검토하고 있습니다. 바꾸려면 ‘대상 바꾸기’를 누르세요.</div>`:''}${endBadge('draft',mine.id)}<div class="toggle" style="justify-content:space-between"><span><b>검토 대상: ${esc(nameOf(mine.author))}</b><br><span class="hint">LMS 토론 게시판에서 ${esc(nameOf(mine.author))}의 초고 전체를 열어 두고, 끝까지 읽은 뒤 작성하세요.</span></span><span>${sub?'<span class="lv h">제출함</span>':''} <button class="btn s" onclick="resetDR()">대상 바꾸기</button></span></div>
  <div class="stats"><div class="stat"><b>${done}/${qs.length}</b>점검 질문</div><div class="stat"><b>${mc}</b>상세 메모</div>${AREAS.filter(x=>x.memo).map(x=>`<div class="stat"><b>${drMemos(mine,x.k).length}</b>${x.t} 메모</div>`).join('')}<span class="hint">입력하면 자동 저장됩니다</span></div>
- ${AREAS.map(ar=>`<div class="card area area-${ar.k}"><h3>${ar.t} <span class="hint" style="font-weight:600">${ar.d}</span></h3>
+ ${AREAS.map((ar,ai)=>{const aq=ar.qs.filter(([id])=>a[id]&&a[id].r).length,am=drMemos(mine,ar.k).length,ad=len(sm[ar.k])>=15,aok=aq===ar.qs.length&&(!ar.memo||am>0)&&ad;
+  const first=AREAS.findIndex(x=>!(x.qs.every(([id])=>a[id]&&a[id].r)&&(!x.memo||drMemos(mine,x.k).length>0)&&len(sm[x.k])>=15));
+  return `<details class="card area area-${ar.k} pacc" ${accOpen('a8',ai,first)?'open':''} ontoggle="UI.a8=UI.a8||{};UI.a8[${ai}]=this.open"><summary><span class="pacc-t"><b>${ar.t}</b> <span class="hint" style="font-weight:600">${ar.d}</span></span><em class="${aok?'ok':''}">${aok?'✓ 완료':`질문 ${aq}/${ar.qs.length} · 메모 ${am}`}</em></summary>
   <h4 class="sub">점검 질문</h4>${ar.qs.map(qHTML).join('')}
   <h4 class="sub">${ar.t} 메모 ${ar.memo?'<span class="hint">(1개 이상)</span>':'<span class="hint">(선택)</span>'}</h4>
   ${drMemos(mine,ar.k).map(m=>`<div class="dmemo"><b>${esc(m.where||'위치 미지정')}</b> ${esc(m.body)} <button class="xbtn" onclick="delDrMemo('${m.id}')" title="삭제">✕</button></div>`).join('')||'<p class="hint" style="margin:4px 0">아직 메모가 없습니다.</p>'}
-  <div class="dminput"><input class="t" id="dmw_${ar.k}" maxlength="40" placeholder="위치 (예: 2단락 셋째 문장)"><textarea class="t" id="dmb_${ar.k}" rows="2" maxlength="300" placeholder="무엇이 왜 문제인지, 어떻게 고치면 좋을지 (10자 이상, 고칠 문장을 대신 쓰지 말 것)" ${NP}></textarea><button class="btn s p" onclick="addDrMemo('${ar.k}')">＋ 메모 추가</button></div>
+  <div class="dminput"><input class="t" id="dmw_${ar.k}" maxlength="40" placeholder="① 위치 (예: 2단락 셋째 문장)"><textarea class="t" id="dmb_${ar.k}" rows="2" maxlength="200" placeholder="② 문제: 무엇이 왜 문제인가 (또는 무엇이 왜 좋은가)" ${NP}></textarea><textarea class="t" id="dms_${ar.k}" rows="2" maxlength="200" placeholder="③ 제안: 어떻게 고치면 좋을까 (고칠 문장을 대신 쓰지 말고 방향만)" ${NP}></textarea><button class="btn s p" onclick="addDrMemo('${ar.k}')">＋ 메모 추가</button></div>
   <label class="f">${ar.t} 면 수정 방향 <span class="hint">(15자 이상, 위 메모를 종합해서)</span></label><textarea class="t" rows="3" oninput="setDrSum('${ar.k}',this.value)" ${NP}>${esc(sm[ar.k]||'')}</textarea>
- </div>`).join('')}
+ </details>`}).join('')}
  <div class="card"><h3>종합</h3>
   ${DRS.filter(([k])=>['thesis','best','first'].includes(k)).map(([k,lab,m])=>`<label class="f">${lab} <span class="hint">(${m}자 이상)</span></label><textarea class="t" rows="2" oninput="setDrSum('${k}',this.value)" ${NP}>${esc(sm[k]||'')}</textarea>`).join('')}
   <div class="row" style="margin-top:12px"><button class="btn p" onclick="submitDR()">${sub?'고쳐서 다시 제출':'검토 제출'}</button>${sub?`<span class="hint">제출: ${esc(fmt(sm.submitted_at))}</span>`:''}</div></div>`;
 }
-function addDrMemo(k){const m=MYDR.given[0],where=$('#dmw_'+k).value.trim(),body=$('#dmb_'+k).value.trim();if(body.length<10)return toast('메모를 10자 이상 쓰세요.');m.answers=m.answers||{};m.answers.memos=m.answers.memos||[];m.answers.memos.push({id:uid(),area:k,where,body});saveDR(true);render()}
+function addDrMemo(k){const m=MYDR.given[0],where=$('#dmw_'+k).value.trim(),pb=$('#dmb_'+k).value.trim(),sg=$('#dms_'+k).value.trim();
+ if(!where)return toast('① 위치를 쓰세요. (예: 2단락 셋째 문장)');if(pb.length<10)return toast('② 무엇이 왜 문제인지 10자 이상 쓰세요.');if(sg.length<5)return toast('③ 고칠 방향을 제안하세요.');
+ const body=pb+' → 제안: '+sg;m.answers=m.answers||{};m.answers.memos=m.answers.memos||[];m.answers.memos.push({id:uid(),area:k,where,body});saveDR(true);render()}
 function delDrMemo(id){const m=MYDR.given[0];m.answers.memos=(m.answers.memos||[]).filter(x=>x.id!==id);saveDR(true);render()}
-async function startDR(){const id=$('#dr_pick').value;if(!id)return toast('검토할 동료를 고르세요.');await q(db.from('draft_reviews').insert({author:id,reviewer:ME.id,answers:{},summary:{}}));await loadDR();render()}
+async function startDR(pick){const id=pick||$('#dr_pick').value;if(!id)return toast('검토할 동료를 고르세요.');await q(db.from('draft_reviews').insert({author:id,reviewer:ME.id,answers:{},summary:{}}));await loadDR();render()}
 async function resetDR(){const m=MYDR.given[0];if(!confirm(`${nameOf(m.author)}에 대한 검토 내용을 지우고 대상을 다시 고를까요?`))return;await q(db.from('draft_reviews').delete().eq('id',m.id));await loadDR();await loadCounts();render()}
 function saveDR(now){const m=MYDR.given[0];const f=async()=>{const r=await db.from('draft_reviews').update({answers:m.answers,summary:m.summary,updated_at:new Date().toISOString()}).eq('id',m.id);if(r.error)toast('저장 실패: '+r.error.message);else flashSaved()};if(now)return f();later('dr',f)}
 function setDrAns(id,f,v){const m=MYDR.given[0];m.answers=m.answers||{};m.answers[id]=m.answers[id]||{};m.answers[id][f]=v;saveDR(f==='r');if(f==='r')render()}
@@ -926,7 +982,7 @@ function drGet(){
  if(!recv.length)return `<div class="notice w">아직 제출된 상세 검토가 없습니다. 지정 동료가 8단계에서 내 초고 검토를 제출하면 이곳에 나타납니다. LMS 토론 게시판에 초고를 올렸는지 확인하세요.</div>`;
  const respUI=(r,k)=>{const x=(r.resp&&r.resp[k])||{};return `${radios(`dr${r.id}${k}`,x.verdict,`(v=>setDrResp('${r.id}','${k}','verdict',v))`,VERD_PEER)}
    <textarea class="t" rows="2" placeholder="이해한 내용 · 판단 이유 · 반영 계획 (보류라면 이유나 다른 의견)" oninput="setDrResp('${r.id}','${k}','plan',this.value)" ${NP}>${esc(x.plan||'')}</textarea>`};
- return recv.map(r=>{const s=r.summary,[l,lab]=level(jacc(S.thesis,s.thesis));return `<div class="card">${drSummaryHTML(r)}
+ return recv.map(r=>{const s=r.summary,[l,lab]=level(jacc(S.thesis,s.thesis));return `<div class="card">${endBadge('draft',r.id)}${drSummaryHTML(r)}
   <div class="pcard" style="margin:10px 0"><div class="gistbox" style="background:#eef1f6"><small style="color:#444">내가 세운 중심 주장</small>${esc(S.thesis||'(1단계에서 작성)')}</div><div class="gistbox"><small>동료가 읽은 중심 주장</small>${esc(s.thesis)} <span class="lv ${l}">${lab}</span></div></div>
   <p class="hint">영역마다 동료의 점검과 메모를 읽고, 수용·부분 수용·보류를 고른 뒤 반영 계획이나 보류 이유를 쓰세요. (10자 이상)</p>
   ${AREAS.map(ar=>`<div class="fbbox area-${ar.k}"><h4 style="margin:0 0 4px">${ar.t} <span class="hint">${ar.d}</span></h4>${drAreaHTML(r,ar)}${respUI(r,ar.k)}</div>`).join('')}
@@ -954,12 +1010,25 @@ function applyItems(){
  S.paras.forEach((p,i)=>{const R=MY.reader.filter(r=>r.p===i&&len(r.text));if(R.length&&Math.min(...R.map(r=>jacc(p.gist,r.text)))<0.18)out.push({key:'r'+i,src:'독자 요지 비교',p:i,tag:'다르게 읽힘',v:'',text:'독자가 이 단락의 요지를 의도와 다르게 읽음'})});
  return out;
 }
+function itemGroup(x){const k=x.key[0];
+ if(k==='a')return 'ai';if(k==='s')return 'self';if(k==='r')return 'reader';
+ if(k==='c'){const c=MY.comments.find(c=>'c'+c.id===x.key);if(c&&c.auto)return 'ai';if(c&&PEOPLE[c.author]&&PEOPLE[c.author].role==='teacher')return 'teacher'}
+ if(k==='f'){const f=MY.feedback.find(f=>'f'+f.id===x.key);if(f&&PEOPLE[f.reviewer]&&PEOPLE[f.reviewer].role==='teacher')return 'teacher'}
+ return 'peer'}
+const AGROUPS=[['peer','👥 동료 의견',true],['teacher','🧑‍🏫 교수자 의견',true],['ai','🤖 AI 조언',false],['self','🔍 자가 점검(역개요)',false],['reader','📖 독자 요지 비교',false]];
+function applyGroups(items){
+ return AGROUPS.map(([g,t,op])=>{const L=items.filter(x=>itemGroup(x)===g);if(!L.length)return '';const d=L.filter(x=>S.applied[x.key]).length;
+  const isOpen=UI['ag_'+g]!==undefined?UI['ag_'+g]:(op&&d<L.length);
+  return `<details class="agroup" ${isOpen?'open':''} ontoggle="UI['ag_${g}']=this.open"><summary><span>${t}</span><em class="${d===L.length?'ok':''}">반영 ${d}/${L.length}</em></summary>
+  ${L.map(x=>`<label class="apitem ${S.applied[x.key]?'on':''}"><input type="checkbox" ${S.applied[x.key]?'checked':''} onchange="S.applied['${x.key}']=this.checked;save();render()">
+   <div><div class="ap-h"><span class="badge">${esc(x.tag)}</span> <b>${x.p===null||x.p===undefined?'전체':(x.p+1)+'단락'}</b> <span class="ref">${esc(x.src)}${x.v?' · '+x.v:''}</span></div><div class="ap-t">${esc(x.text||'(계획 미작성)')}</div></div></label>`).join('')}</details>`}).join('');
+}
 function initRev(){if(S.rev.length&&!confirm('지금의 수정개요를 지우고 현재 글 구조에서 다시 시작할까요?'))return;S.rev=S.paras.map((p,i)=>({id:uid(),from:i,op:'유지',role:p.role,gist:p.gist,why:''}));save();render()}
 function stepRev(){
  const items=applyItems(),ap=items.filter(x=>S.applied[x.key]).length;
  return head(9,`<p><b>역개요</b>가 ‘지금 글이 어떻게 짜여 있는가’라면, <b>수정개요</b>는 ‘고친 글을 어떻게 짤 것인가’입니다. 수정개요도 <b>단락 요지</b>로 씁니다. 수정 후 각 단락이 무엇을 주장할지 한 문장으로 쓸 수 없다면, 아직 고칠 방향이 정해지지 않은 것입니다.</p><p>고치는 순서는 큰 것에서 작은 것으로 갑니다. ① 중심 주장·전체 배열 → ② 단락의 역할과 연결 → ③ 단락 안의 근거·전제 → ④ 문장·표현.</p>`,true)+`
- <div class="card"><h3>반영하기로 한 의견 (${ap}/${items.length} 반영)</h3><p class="hint">4단계 자가 점검에서 ‘아니다·부분적으로’로 답한 항목, 6단계와 9단계에서 ‘수용’ 또는 ‘부분 수용’한 의견,, 다르게 읽힌 단락이 모입니다. 수정개요에 반영했으면 체크하세요.</p>
-  ${items.length?`<div style="overflow:auto"><table class="tb"><tr><th style="width:56px">반영</th><th style="width:56px">단락</th><th style="width:170px">출처</th><th>나의 반영 계획 / 판단</th></tr>${items.map(x=>`<tr><td style="text-align:center"><input type="checkbox" ${S.applied[x.key]?'checked':''} onchange="S.applied['${x.key}']=this.checked;save();render()" style="width:auto"></td><td>${x.p===null||x.p===undefined?'전체':x.p+1}</td><td><span class="badge">${esc(x.tag)}</span><div class="ref">${esc(x.src)}${x.v?' · '+x.v:''}</div></td><td>${esc(x.text)}</td></tr>`).join('')}</table></div>`:'<p class="hint">아직 모인 의견이 없습니다. 6·8단계에서 판단을 마치면 이곳에 나타납니다.</p>'}
+ <div class="card"><h3>반영하기로 한 의견 (${ap}/${items.length} 반영)</h3><p class="hint">수용·부분 수용한 의견과 자가 점검에서 ‘아니다·부분적으로’로 답한 항목이 묶음별로 모입니다. 수정개요에 반영했으면 체크하세요.</p>
+  ${items.length?applyGroups(items):'<p class="hint">아직 모인 의견이 없습니다. 6·9단계에서 판단을 마치면 이곳에 나타납니다.</p>'}
  </div>
  <div class="card"><h3>수정개요 — 수정 후 단락 배열과 요지</h3>
   <div class="row" style="margin-bottom:10px"><button class="btn" onclick="initRev()">현재 글 구조에서 시작</button><button class="btn" onclick="S.rev.push({id:uid(),from:null,op:'추가',role:'',gist:'',why:''});save();render()">＋ 새 단락 추가</button><span class="hint">▲▼로 순서를 바꾸면 단락 이동이 됩니다.</span></div>
@@ -1003,7 +1072,76 @@ async function loadTeacher(){
  const [projects,comments,feedback,dr]=await Promise.all([q(db.from('projects').select('*')),q(db.from('comments').select('*')),q(db.from('feedback').select('*')),db.from('draft_reviews').select('*').then(r=>r.data||[])]);
  const [info,rt]=await Promise.all([db.from('student_info').select('*').then(r=>r.error?[]:(r.data||[])),db.from('peer_ratings').select('*').then(r=>r.error?null:(r.data||[]))]);
  TD={projects,comments,feedback,dr,info:{},rt:rt||[],rtMissing:rt===null};info.forEach(x=>TD.info[x.id]=x);
+ const [pl,as,en]=await Promise.all([db.from('class_plan').select('*'),db.from('peer_assign').select('*'),db.from('endorsements').select('*')]);
+ TD.planMissing=!!pl.error;PLANS={};(pl.data||[]).forEach(x=>PLANS[x.code]={steps:x.steps||[],note:x.note||''});
+ TD.assign=as.error?null:(as.data||[]);TD.endorse=en.error?null:(en.data||[]);
 }
+/* ===== 8단계 짝 배정 (교수자) ===== */
+function assignCard(c){
+ if(TD.assign===null)return '<div class="card"><h3>'+esc(c.name)+' · 8단계 짝 배정</h3><div class="notice w">짝 배정을 쓰려면 Supabase에서 추가 SQL을 실행해야 합니다.</div></div>';
+ const sts=Object.values(PEOPLE).filter(p=>p.role==='student'&&p.class_code===c.code).sort((a,b)=>a.name.localeCompare(b.name));
+ if(sts.length<2)return `<div class="card"><h3>${esc(c.name)} · 8단계 짝 배정</h3><p class="hint">학생이 2명 이상 가입하면 배정할 수 있습니다.</p></div>`;
+ const cur=Object.fromEntries(TD.assign.filter(a=>a.class_code===c.code).map(a=>[a.reviewer,a.author])),ed=UI.asEdit&&UI.asEdit[c.code],m=ed||cur;
+ const got={};Object.values(m).forEach(a=>{if(a)got[a]=(got[a]||0)+1});const none=sts.filter(x=>!got[x.id]);
+ return `<div class="card"><h3>${esc(c.name)} · 8단계 짝 배정</h3>
+ <p class="hint">검토자마다 LMS에서 초고를 읽을 동료 1명을 정합니다. 배정하면 학생의 8단계에 ‘교수자가 배정한 검토 대상’으로 먼저 보입니다. ‘자동 배정’은 무작위로 한 줄로 세워 다음 사람을 검토하게 하므로 모두 1명씩 검토하고 1명씩 받습니다.</p>
+ <div class="row" style="gap:6px;margin:6px 0 10px"><button class="btn s" onclick="asAuto('${c.code}')">🔀 자동 배정</button><button class="btn s p" onclick="asSave('${c.code}')">저장</button><button class="btn s" onclick="asClear('${c.code}')">배정 지우기</button>${ed?'<span class="hint">저장하지 않은 변경이 있습니다.</span>':''}</div>
+ ${none.length?`<div class="notice w" style="margin-bottom:8px">검토를 받지 못하는 학생: ${none.map(x=>esc(x.name)).join(', ')}</div>`:''}
+ <div class="asgrid">${sts.map(r=>`<div class="asrow"><b>${esc(r.name)}</b><span class="hint">→ 검토 대상</span><select class="t" onchange="asSet('${c.code}','${r.id}',this.value)"><option value="">미배정</option>${sts.filter(x=>x.id!==r.id).map(x=>`<option value="${x.id}" ${m[r.id]===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>`).join('')}</div></div>`;
+}
+function asE(code){UI.asEdit=UI.asEdit||{};if(!UI.asEdit[code])UI.asEdit[code]=Object.fromEntries(TD.assign.filter(a=>a.class_code===code).map(a=>[a.reviewer,a.author]));return UI.asEdit[code]}
+function asSet(code,r,a){asE(code)[r]=a;render()}
+function asAuto(code){const sts=Object.values(PEOPLE).filter(p=>p.role==='student'&&p.class_code===code).map(p=>p.id);
+ for(let i=sts.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[sts[i],sts[j]]=[sts[j],sts[i]]}
+ const e={};sts.forEach((id,i)=>e[id]=sts[(i+1)%sts.length]);UI.asEdit=UI.asEdit||{};UI.asEdit[code]=e;render()}
+async function asSave(code){const e=asE(code),now=new Date().toISOString();
+ const rows=Object.entries(e).filter(([,a])=>a).map(([reviewer,author])=>({reviewer,author,class_code:code,updated_at:now}));
+ const clear=Object.entries(e).filter(([,a])=>!a).map(([r])=>r);
+ if(rows.length){const r=await db.from('peer_assign').upsert(rows,{onConflict:'reviewer'});if(r.error)return toast('저장 실패: '+r.error.message)}
+ for(const r of clear)await db.from('peer_assign').delete().eq('reviewer',r);
+ delete UI.asEdit[code];await loadTeacher();toast('짝 배정을 저장했습니다.');render()}
+async function asClear(code){if(!confirm('이 분반의 짝 배정을 모두 지울까요?'))return;await db.from('peer_assign').delete().eq('class_code',code);if(UI.asEdit)delete UI.asEdit[code];await loadTeacher();render()}
+/* ===== 반영 여부 · 교수자 추천 ===== */
+function appliedOf(kind,id,authorId){const pr=TD.projects.find(p=>p.owner===authorId);const ap=(pr&&pr.data&&pr.data.applied)||{};
+ if(kind==='memo')return !!ap['c'+id];if(kind==='feedback')return !!ap['f'+id];return Object.keys(ap).some(k=>ap[k]&&k.startsWith('d'+id+'_'))}
+function givenBy(uid){const out=[];
+ TD.comments.filter(c=>c.author===uid&&!c.auto).forEach(c=>{const pr=TD.projects.find(p=>p.id===c.project);if(pr)out.push({kind:'memo',id:c.id,author:pr.owner,text:(c.p>=0?(c.p+1)+'단락 · ':'')+c.tag+' · '+c.body})});
+ TD.feedback.filter(f=>f.reviewer===uid).forEach(f=>{const pr=TD.projects.find(p=>p.id===f.project);if(pr)out.push({kind:'feedback',id:f.id,author:pr.owner,text:'잘된 점: '+f.good+' / 보완: '+f.need})});
+ TD.dr.filter(r=>r.reviewer===uid&&r.summary&&r.summary.submitted).forEach(r=>out.push({kind:'draft',id:r.id,author:r.author,text:'우선 과제: '+(r.summary.first||'')+' · 메모 '+((r.answers&&r.answers.memos)||[]).length+'개'}));
+ return out}
+const isEndorsed=(k,t)=>(TD&&TD.endorse||[]).some(e=>e.kind===k&&e.target===String(t));
+async function endorseToggle(kind,target,reviewer){
+ if(isEndorsed(kind,target))await db.from('endorsements').delete().eq('kind',kind).eq('target',String(target));
+ else{const r=await db.from('endorsements').insert({teacher:ME.id,reviewer,kind,target:String(target)});if(r.error)return toast('저장 실패: '+r.error.message)}
+ const en=await db.from('endorsements').select('*');TD.endorse=en.data||[];render()}
+/* 학생 쪽: 배정·추천 불러오기 */
+let ASSIGN=null,ENDORSE=new Set();
+async function loadAssign(){const r=await db.from('peer_assign').select('*').eq('reviewer',ME.id).maybeSingle();ASSIGN=r.error?null:r.data}
+async function loadEndorse(){const r=await db.from('endorsements').select('*');ENDORSE=new Set((r.error?[]:(r.data||[])).map(e=>e.kind+':'+e.target))}
+const endBadge=(k,t)=>ENDORSE.has(k+':'+t)?'<span class="endorse" title="교수자가 좋은 피드백으로 추천했습니다">👍 교수자 추천</span>':'';
+const PRESETS=[['요약하기',[1,2]],['AI 피드백',[5,6]],['동료 피드백',[7,8]],['받은 의견 답하기',[9]],['자가 점검(역개요)',[3,4]],['수정개요',[10]],['성찰·제출',[11]]];
+function planPage(){
+ const cs=CLASSES.filter(c=>c.code);
+ return heroT('오늘 활동 · 짝 배정','분반마다 오늘 수업에서 할 단계를 순서대로 정하고, 8단계 초고 상세 검토의 짝을 배정합니다.')+
+ (TD.planMissing?'<div class="notice w">이 기능을 쓰려면 Supabase에서 추가 SQL을 실행해야 합니다.</div>':'')+
+ cs.map(c=>{const ed=UI.planEdit&&UI.planEdit[c.code],cur=PLANS[c.code]||{steps:[],note:''},st=ed?ed.steps:cur.steps,note=ed?ed.note:cur.note;
+  return `<div class="card"><h3>${esc(c.name)} <span class="hint">${esc(c.code)}</span></h3>
+  <p class="hint">학생 화면 맨 위에 ‘오늘 할 일’로 보이고, 로그인하면 그중 아직 안 한 첫 단계로 바로 이동합니다. 다른 단계는 흐리게 표시됩니다(들어갈 수는 있음).</p>
+  <div class="pchips" style="margin:8px 0 12px">${st.length?st.map((i,k)=>`${k?'<span class="parr">→</span>':''}<span class="pchip cur"><i>${i}</i>${JLAB[i]} <button class="xbtn" onclick="planDel('${c.code}',${k})" title="빼기">✕</button></span>`).join(''):'<span class="hint">지정 안 함 (학생은 모든 단계를 순서대로 봄)</span>'}</div>
+  <div class="row" style="gap:6px;flex-wrap:wrap">${PRESETS.map(([t,ids],k)=>`<button class="btn s" onclick="planAdd('${c.code}',${k})">＋ ${t} (${ids.join('·')})</button>`).join('')}</div>
+  <label class="f">한 줄 안내 (선택)</label><input class="t" maxlength="80" value="${esc(note)}" placeholder="예: 10분 안에 1·2단계, AI 피드백 마친 사람부터 동료 피드백" oninput="planNote('${c.code}',this.value)">
+  <div class="row" style="margin-top:10px"><button class="btn p" onclick="planSave('${c.code}')">저장</button><button class="btn" onclick="planClear('${c.code}')">비우기</button>${ed?'<span class="hint">저장하지 않은 변경이 있습니다.</span>':''}</div></div>
+  ${assignCard(c)}`}).join('');
+}
+function planE(code){UI.planEdit=UI.planEdit||{};if(!UI.planEdit[code]){const c=PLANS[code]||{steps:[],note:''};UI.planEdit[code]={steps:[...c.steps],note:c.note}}return UI.planEdit[code]}
+function planAdd(code,k){const e=planE(code);PRESETS[k][1].forEach(i=>{if(!e.steps.includes(i))e.steps.push(i)});render()}
+function planDel(code,k){planE(code).steps.splice(k,1);render()}
+function planNote(code,v){planE(code).note=v}
+function planClear(code){const e=planE(code);e.steps=[];e.note='';render()}
+async function planSave(code){const e=planE(code);
+ const r=await db.from('class_plan').upsert({code,steps:e.steps,note:e.note,updated_at:new Date().toISOString()},{onConflict:'code'});
+ if(r.error)return toast('저장 실패: '+r.error.message);
+ PLANS[code]={steps:[...e.steps],note:e.note};delete UI.planEdit[code];toast('오늘 활동을 저장했습니다.');render()}
 async function tgo(p){UI.tpage=p;VIEW=null;CUR=null;UI.pending=null;await loadTeacher();render();window.scrollTo(0,0)}
 function studentRows(){
  const studs=Object.values(PEOPLE).filter(p=>p.role==='student'&&(!UI.tclass||p.class_code===UI.tclass));
@@ -1014,22 +1152,47 @@ function studentRows(){
   const DRx={given:(TD.dr||[]).filter(r=>r.reviewer===st.id),received:(TD.dr||[]).filter(r=>r.author===st.id)};
   const f=D?doneFlags(D,X,rev,DRx):Array(12).fill(false);const nx=f.findIndex((v,i)=>i>0&&!v);
   const pts=D?D.ai.filter(e=>!e.refusal).flatMap(e=>e.points):[],need=X.comments.filter(c=>c.tag!=='잘된 점');
-  return {st,pr,D,pct:pctOf(f),cur:nx<0?'완료':nx+'. '+STEPS[nx].t,gist:D?`${D.paras.filter(p=>gistState(p).ok).length}/${D.paras.length}`:'-',ai:`${pts.filter(p=>p.verdict).length}/${pts.length}`,
+  const pl=PLANS[st.class_code]||{steps:[]},gp=D?D.paras.filter(p=>gistState(p).ok).length:0,gn=D?D.paras.length:0;
+  const drStarted=(TD.dr||[]).some(r=>r.reviewer===st.id),asg=(TD.assign||[]).find(a=>a.reviewer===st.id);
+  const flags=[];if(!D||!gn)flags.push('nobody');else if(gp<gn)flags.push('gist');
+  if(D&&gn&&!(pr&&pr.shared))flags.push('share');if(!drStarted&&!asg)flags.push('noreview');
+  if(!(TD.info[st.id]))flags.push('info');
+  return {st,pr,D,f,flags,plan:pl.steps.length?`${pl.steps.filter(i=>f[i]).length}/${pl.steps.length}`:'',pct:pctOf(f),cur:nx<0?'완료':nx+'. '+STEPS[nx].t,gist:D?`${D.paras.filter(p=>gistState(p).ok).length}/${D.paras.length}`:'-',ai:`${pts.filter(p=>p.verdict).length}/${pts.length}`,
    resp:`${need.filter(c=>respOK(c.resp)).length+X.feedback.filter(x=>respOK(x.resp)).length}/${need.length+X.feedback.length}`,rev,drg:DRx.given.filter(r=>r.summary&&r.summary.submitted).length,drr:DRx.received.filter(r=>r.summary&&r.summary.submitted).length,status:pr?pr.status:'시작 전',shared:pr&&pr.shared,upd:pr?fmt(pr.updated_at):'',
    dept:(TD.info[st.id]||{}).dept||'',sno:(TD.info[st.id]||{}).student_no||'',...helpStat(st.id)};
  });
 }
-function helpStat(id){const got=TD.rt.filter(x=>x.reviewer===id),gave=TD.rt.filter(x=>x.rater===id);
- return {hN:got.length,hAvg:got.length?(got.reduce((a,x)=>a+x.score,0)/got.length).toFixed(1):'',hGave:gave.length}}
+function helpStat(id){const got=TD.rt.filter(x=>x.reviewer===id),gave=TD.rt.filter(x=>x.rater===id),gv=givenBy(id);
+ return {hN:got.length,hAvg:got.length?(got.reduce((a,x)=>a+x.score,0)/got.length).toFixed(1):'',hGave:gave.length,hGiven:gv.length,hApp:gv.filter(x=>appliedOf(x.kind,x.id,x.author)).length,hEnd:gv.filter(x=>isEndorsed(x.kind,x.id)).length}}
 function teacherRates(uid){
  if(TD.rtMissing)return '<div class="notice w">도움 정도 평가 기능을 쓰려면 Supabase에서 추가 SQL을 실행해야 합니다.</div>';
  const got=TD.rt.filter(x=>x.reviewer===uid),gave=TD.rt.filter(x=>x.rater===uid),h=helpStat(uid);
  const tb=(rows,who)=>rows.length?`<div style="overflow:auto"><table class="tb"><tr><th>${who}</th><th>종류</th><th>점수</th><th>이유</th><th>시각</th></tr>${rows.map(x=>`<tr><td>${esc(nameOf(who==='평가한 학생'?x.rater:x.reviewer))}</td><td>${RKIND[x.kind]||x.kind}</td><td><b>${x.score}</b> · ${(HELP.find(h=>h[0]===x.score)||[,''])[1]}</td><td>${esc(x.note||'')}</td><td class="hint">${fmt(x.updated_at)}</td></tr>`).join('')}</table></div>`:'<p class="hint">없음</p>';
  return `<div class="notice i">🔒 이 화면은 교수자만 봅니다. 학생에게는 자기가 받은 평가가 보이지 않습니다.</div>
  <div class="stats"><div class="stat"><b>${h.hAvg||'-'}</b>이 학생 피드백의 평균 도움도 (${h.hN}건)</div><div class="stat"><b>${h.hGave}</b>이 학생이 한 평가</div></div>
+ <div class="card"><h3>이 학생이 준 피드백 · 반영 여부 · 추천</h3><p class="hint">글쓴이가 10단계 수정개요에 반영했으면 ‘반영됨’이 붙습니다. 좋은 피드백은 👍 추천하면 학생 화면(준 사람·받은 사람)에 ‘교수자 추천’ 배지가 보입니다. 다음 수업에서 모범 사례로 보여 주기 좋습니다.</p>
+  ${(()=>{const gv=givenBy(uid);if(!gv.length)return '<p class="hint">아직 준 피드백이 없습니다.</p>';
+   return gv.map(x=>{const rt=TD.rt.find(r=>r.kind===x.kind&&(x.kind==='memo'?r.target===uid&&r.rater===x.author:r.target===String(x.id))),ap=appliedOf(x.kind,x.id,x.author),en=isEndorsed(x.kind,x.id);
+    return `<div class="givenrow"><div><span class="badge">${RKIND[x.kind]}</span> <b>→ ${esc(nameOf(x.author))}</b> ${rt?`<span class="pill">도움 ${rt.score}점</span>`:''} ${ap?'<span class="pill ok">✓ 반영됨</span>':''}<div class="ref">${esc(cut(x.text,140))}</div></div>
+    ${TD.endorse===null?'':`<button class="btn s ${en?'p':''}" onclick="endorseToggle('${x.kind}','${x.id}','${uid}')">${en?'👍 추천함':'👍 추천'}</button>`}</div>`}).join('')})()}</div>
  <div class="card"><h3>이 학생의 피드백이 받은 평가</h3>${tb(got,'평가한 학생')}</div>
  <div class="card"><h3>이 학생이 동료 피드백에 준 평가</h3>${tb(gave,'평가받은 동료')}</div>`;
 }
+const NEED=[['gist','✏️ 요지 미완성'],['share','🔒 요약문 미공개 (동료가 메모 못 함)'],['noreview','👥 8단계 검토 대상 없음 (배정·선택 안 함)'],['nobody','📄 본문 미입력'],['info','🪪 학과·학번 미입력']];
+function needPanel(rows){
+ const groups=NEED.map(([k,t])=>[t,rows.filter(r=>r.flags.includes(k))]).filter(([,L])=>L.length);
+ if(!rows.length)return '';
+ if(!groups.length)return '<div class="notice o">🎉 지금 도움이 필요한 학생이 없습니다.</div>';
+ return `<div class="card needp"><h3>🚩 도움이 필요한 학생</h3><p class="hint">수업 중 이 칸만 보고 돌아다니며 도와주세요. 이름을 누르면 그 학생의 기록이 열립니다. ‘↻ 새로고침’으로 최신 상태를 불러옵니다.</p>
+ ${groups.map(([t,L])=>`<div class="needg"><b>${t} · ${L.length}명</b><div>${L.map(r=>r.pr?`<button class="nchip" onclick="openStudent('${r.pr.id}')">${esc(r.st.name)}</button>`:`<span class="nchip">${esc(r.st.name)}</span>`).join('')}</div></div>`).join('')}</div>`;
+}
+async function resetPw(uid){
+ const tmp='lw'+String(Math.floor(100000+Math.random()*900000));
+ if(!confirm(`${nameOf(uid)} 학생의 비밀번호를 임시 비밀번호 ${tmp} 로 바꿀까요?\n바꾼 뒤 학생에게 알려 주고, 로그인 후 ‘내 정보’에서 새 비밀번호로 바꾸게 하세요.`))return;
+ if(!LIVE)return toast('체험 모드에서는 바꾸지 않습니다. 실제로는 임시 비밀번호 '+tmp+' 로 바뀝니다.');
+ const {error}=await db.rpc('teacher_reset_password',{p_uid:uid,p_pw:tmp});
+ if(error)return toast(/function|schema/i.test(error.message)?'이 기능을 쓰려면 Supabase에서 추가 SQL을 실행해야 합니다.':'초기화 실패: '+error.message);
+ $('#main').insertAdjacentHTML('afterbegin',`<div class="notice o" style="font-size:16px">🔑 ${esc(nameOf(uid))} 학생의 임시 비밀번호: <b style="font-size:20px;letter-spacing:1px">${tmp}</b><br><span class="hint">학생에게 알려 주세요. 이 화면을 벗어나면 다시 볼 수 없습니다.</span></div>`);window.scrollTo(0,0)}
 function teacherDash(){
  if(VIEW)return teacherStudent();
  const rows=studentRows(),tc={};
@@ -1037,8 +1200,10 @@ function teacherDash(){
  return heroT('학생 현황','학생별 진행률과 학습 기록을 확인하고, 글에 메모와 피드백을 남깁니다.')+`
  ${!LIVE?'<div class="notice a">체험 모드입니다. 오른쪽 위에서 학생 계정으로 바꾸면 학생 화면을, 다시 선민서(교수자)로 돌아오면 그 결과를 이곳에서 볼 수 있습니다.</div>':''}
  <div class="row" style="margin-bottom:12px"><select class="t" style="width:auto" onchange="UI.tclass=this.value;render()"><option value="">전체 분반</option>${CLASSES.map(c=>`<option value="${esc(c.code)}" ${UI.tclass===c.code?'selected':''}>${esc(c.name)}</option>`).join('')}</select><button class="btn s" onclick="tgo('dash')">↻ 새로고침</button><button class="btn s" onclick="dlCSV()">⬇ 현황표 (.csv)</button></div>
- <div class="card"><div style="overflow:auto"><table class="tb"><tr><th>학생</th><th>분반</th><th>진행률</th><th>다음 할 단계</th><th>요지 완성</th><th>AI 지적 판단</th><th>받은 의견 답변</th><th>동료 검토</th><th>초고 검토<br>(함/받음)</th><th>피드백 도움도 🔒<br>(평균·건수)</th><th>공개</th><th>상태</th><th>최근 저장</th><th></th></tr>
- ${rows.length?rows.map(r=>`<tr><td><b>${esc(r.st.name)}</b>${r.dept||r.sno?`<div class="hint" style="font-size:12px;white-space:nowrap">${esc(r.dept)} · ${esc(r.sno)}</div>`:'<div class="hint" style="font-size:12px">학과·학번 미입력</div>'}</td><td>${esc((CLASSES.find(c=>c.code===r.st.class_code)||{}).name||r.st.class_code||'')}</td><td><div class="progress" style="margin:4px 0;width:80px"><i style="width:${r.pct}%"></i></div>${r.pct}%</td><td>${esc(r.cur)}</td><td>${r.gist}</td><td>${r.ai}</td><td>${r.resp}</td><td>${r.rev}건</td><td>${r.drg} / ${r.drr}</td><td>${r.hN?`<b>${r.hAvg}</b> · ${r.hN}건`:'—'}</td><td>${r.shared?'공개':'—'}</td><td>${esc(r.status)}</td><td class="hint">${esc(r.upd)}</td><td>${r.pr?`<button class="btn s p" onclick="openStudent('${r.pr.id}')">열기</button>`:''}</td></tr>`).join(''):'<tr><td colspan="14" class="hint">아직 가입한 학생이 없습니다. ‘분반·참여 코드’에서 코드를 확인해 학생들에게 알려 주세요.</td></tr>'}</table></div></div>
+ ${needPanel(rows)}
+ <div class="row" style="justify-content:space-between;margin:4px 0 8px"><b>전체 학생 (${rows.length}명)</b><button class="btn s" onclick="UI.allCols=!UI.allCols;render()">${UI.allCols?'핵심 칸만 보기':'모든 칸 보기'}</button></div>
+ <div class="card ${UI.allCols?'':'slim'}"><div style="overflow:auto"><table class="tb"><tr><th>학생</th><th>분반</th><th>진행률</th><th>오늘 할 일</th><th>다음 할 단계</th><th>요지 완성</th><th>AI 지적 판단</th><th>받은 의견 답변</th><th>동료 검토</th><th>초고 검토<br>(함/받음)</th><th>피드백 도움도 🔒<br>(평균·건수)</th><th>공개</th><th>상태</th><th>최근 저장</th><th></th></tr>
+ ${rows.length?rows.map(r=>`<tr><td><b>${esc(r.st.name)}</b>${r.dept||r.sno?`<div class="hint" style="font-size:12px;white-space:nowrap">${esc(r.dept)} · ${esc(r.sno)}</div>`:'<div class="hint" style="font-size:12px">학과·학번 미입력</div>'}</td><td>${esc((CLASSES.find(c=>c.code===r.st.class_code)||{}).name||r.st.class_code||'')}</td><td><div class="progress" style="margin:4px 0;width:80px"><i style="width:${r.pct}%"></i></div>${r.pct}%</td><td>${r.plan||'<span class="hint">—</span>'}</td><td>${esc(r.cur)}</td><td>${r.gist}</td><td>${r.ai}</td><td>${r.resp}</td><td>${r.rev}건</td><td>${r.drg} / ${r.drr}</td><td>${r.hN?`<b>${r.hAvg}</b> · ${r.hN}건`:'—'}${r.hGiven?`<div class="hint" style="font-size:12px;white-space:nowrap">반영 ${r.hApp}/${r.hGiven}${r.hEnd?' · 👍'+r.hEnd:''}</div>`:''}</td><td>${r.shared?'공개':'—'}</td><td>${esc(r.status)}</td><td class="hint">${esc(r.upd)}</td><td>${r.pr?`<button class="btn s p" onclick="openStudent('${r.pr.id}')">열기</button>`:''}</td></tr>`).join(''):'<tr><td colspan="15" class="hint">아직 가입한 학생이 없습니다. ‘분반·참여 코드’에서 코드를 확인해 학생들에게 알려 주세요.</td></tr>'}</table></div></div>
  <div class="card"><h3>메모 유형 분포</h3><div class="bars">${Object.entries(tc).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div><span>${esc(k)}</span><i style="width:${v/mx*100}%;background:${TAGS[k]||'#999'}"></i><span>${v}</span></div>`).join('')||'<p class="hint">메모 없음</p>'}</div><p class="hint">학생들의 글에서 자주 지적된 논리 문제를 다음 수업 주제로 고를 때 참고하세요.</p></div>`;
 }
 async function openStudent(pid){VIEW=await loadCtx(pid);UI.tabT='rec';UI.pending=null;render();window.scrollTo(0,0)}
@@ -1046,7 +1211,7 @@ function teacherStudent(){
  const t=UI.tabT,D=Object.assign(blankData(),VIEW.project.data);
  return `<button class="back" onclick="VIEW=null;CUR=null;tgo('dash')">← 학생 현황</button>
  ${heroT(esc(nameOf(VIEW.project.owner))+' 학생의 기록',(()=>{const i=TD.info[VIEW.project.owner];return (i?esc(i.dept)+' · '+esc(i.student_no)+' · ':'')})()+esc(D.title||'제목 없음')+' · '+esc(VIEW.project.status))}
- <div class="tabs"><button class="${t==='rec'?'on':''}" onclick="UI.tabT='rec';render()">📚 학습 기록</button><button class="${t==='doc'?'on':''}" onclick="UI.tabT='doc';render()">📝 글에 메모하기</button><button class="${t==='fb'?'on':''}" onclick="UI.tabT='fb';render()">🧾 종합 피드백</button><button class="${t==='dr'?'on':''}" onclick="UI.tabT='dr';render()">📋 초고 동료 검토</button><button class="${t==='rt'?'on':''}" onclick="UI.tabT='rt';render()">🔒 피드백 도움 평가</button></div>
+ <div class="tabs"><button class="${t==='rec'?'on':''}" onclick="UI.tabT='rec';render()">📚 학습 기록</button><button class="${t==='doc'?'on':''}" onclick="UI.tabT='doc';render()">📝 글에 메모하기</button><button class="${t==='fb'?'on':''}" onclick="UI.tabT='fb';render()">🧾 종합 피드백</button><button class="${t==='dr'?'on':''}" onclick="UI.tabT='dr';render()">📋 초고 동료 검토</button><button class="${t==='rt'?'on':''}" onclick="UI.tabT='rt';render()">🔒 피드백 평가·추천</button></div><div class="row" style="justify-content:flex-end;margin:-6px 0 10px"><button class="btn s" onclick="resetPw('${VIEW.project.owner}')">🔑 이 학생 비밀번호 초기화</button></div>
  ${t==='rec'?`<div class="row" style="margin-bottom:10px"><button class="btn s" onclick="viewPortfolio(VIEW)">📄 보기·PDF</button><button class="btn s" onclick="dlPortfolio(VIEW)">⬇ 이 학생 기록 Word(.docx)</button></div><div class="preview">${portfolioBody(D,VIEW,(TD.dr||[]).filter(r=>r.author===VIEW.project.owner))}</div>`:t==='doc'?docView(VIEW,'teacher'):t==='dr'?teacherDR(VIEW.project.owner):t==='rt'?teacherRates(VIEW.project.owner):fbForm(VIEW)}`;
 }
 function classesPage(){
@@ -1112,10 +1277,10 @@ function render(){
  if(!ME)return;
  const hd=document.querySelector('header');if(hd)document.documentElement.style.setProperty('--hh',hd.offsetHeight+'px');
  renderWho();renderNav();
- if(ME.role==='teacher'){$('#main').innerHTML=(UI.tpage==='classes'?classesPage():teacherDash())+toolsHTML();return}
+ if(ME.role==='teacher'){$('#main').innerHTML=(UI.tpage==='classes'?classesPage():UI.tpage==='plan'?planPage():teacherDash())+toolsHTML();return}
  if(!S)return;
  if(LIVE&&!INFO&&!INFO_MISSING)return showInfo(false);
- $('#main').innerHTML=VIEWS[S.step]()+toolsHTML();
+ $('#main').innerHTML=planBar()+VIEWS[S.step]()+toolsHTML();
 }
 document.addEventListener('mousedown',e=>{if(e.target.id!=='selbtn'&&!e.target.closest('.doc'))$('#selbtn').style.display='none'});
 $('#logo').innerHTML=ART.logo();
