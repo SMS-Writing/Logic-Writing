@@ -462,3 +462,12 @@ create policy df_ins on public.drafts for insert to authenticated
 drop policy if exists df_del on public.drafts;
 create policy df_del on public.drafts for delete to authenticated using (public.is_teacher() or uploaded_by = auth.uid());
 notify pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------------
+-- 수업 타이머 (2026-12-02 추가): 교수자가 분반별로 켜고, 그 분반 학생 화면에 남은 시간이 보임
+-- ---------------------------------------------------------------------
+alter table public.class_plan add column if not exists timer_label text not null default '';
+alter table public.class_plan add column if not exists timer_end timestamptz;
+alter table public.class_plan add column if not exists timer_left int;
+alter table public.class_plan add column if not exists timer_total int not null default 0;
+notify pgrst, 'reload schema';

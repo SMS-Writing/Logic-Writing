@@ -510,3 +510,18 @@ details.dpanel>summary::after{display:none}
 .msegs i.d{background:#e3f4ea;border-color:#a9d9bd;color:#1d7a4c}
 .mclock{text-align:left!important}
 .mclock.end{animation:none;color:var(--ok)}
+/* 수업 타이머 */
+#ctpill{position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:60;display:flex;align-items:center;gap:10px;background:var(--ink);color:#fff;border-radius:999px;padding:9px 16px;box-shadow:0 6px 20px rgba(21,41,74,.3);cursor:pointer;font-size:13px;max-width:calc(100vw - 28px)}
+#ctpill b{font:800 20px/1 Pretendard,sans-serif;font-variant-numeric:tabular-nums}
+#ctpill .ct-l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}
+#ctpill small{opacity:.75}
+#ctpill.low{background:#c2410c}#ctpill.end{background:#b91c1c;animation:blink 1s steps(2) infinite}#ctpill.paused{background:#475569}
+#ctpill.big{left:50%;right:auto;transform:translateX(-50%);bottom:40%;padding:18px 28px;font-size:16px}#ctpill.big b{font-size:44px}
+.ctbig{background:#163a7d;color:#f2f6fa;border-radius:20px;padding:28px 24px;text-align:center;margin-bottom:14px}
+.ctbig .cb-c{font-size:14px;color:#cfe0f6}.ctbig .cb-l{font-size:26px;font-weight:800;margin:6px 0}
+.ctbig .cb-t{font:900 clamp(64px,14vw,160px)/1 Pretendard,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:2px}
+.ctbig .cb-bar{height:10px;background:rgba(255,255,255,.18);border-radius:999px;margin:14px auto 8px;max-width:640px;overflow:hidden}.ctbig .cb-bar i{display:block;height:100%;background:#f2c46b;transition:width 1s linear}
+.ctbig .cb-s{font-size:13px;color:#cfe0f6}
+.ctbig.low{background:#9a3412}.ctbig.end{background:#991b1b}
+.ctbig:fullscreen{display:flex;flex-direction:column;justify-content:center;border-radius:0}
+.ctbig:fullscreen .cb-t{font-size:30vw}.ctbig:fullscreen .cb-l{font-size:5vw}

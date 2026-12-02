@@ -145,12 +145,58 @@ async function afterLogin(){
  }
  render();window.scrollTo(0,0);
 }
+/* ===== 수업 타이머 (교수자가 켜고 분반 학생 모두에게 보임) ===== */
+const CT_PRESETS=[['접속·안내',5],['6단락 요약 올리기',10],['AI 피드백',10],['수용 여부 판단',5],['조원 요약문 메모',10],['조 모임',32],['정리·집에서 할 일 안내',3]];
+function ctOf(x){if(!x||!x.timer_label||(!x.timer_end&&x.timer_left==null))return null;return {label:x.timer_label,end:x.timer_end?new Date(x.timer_end).getTime():null,left:x.timer_left,total:x.timer_total||0}}
+function ctRemain(t){if(!t)return null;if(t.end)return Math.max(0,Math.round((t.end-Date.now())/1000));return t.left==null?null:t.left}
+const mmss=x=>{x=Math.max(0,x|0);return String(Math.floor(x/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0')};
+let CT_BUZZ=false;
+function ctPaint(){
+ let el=document.getElementById('ctpill');if(!el){el=document.createElement('div');el.id='ctpill';el.onclick=()=>el.classList.toggle('big');document.body.appendChild(el)}
+ if(!ME||ME.role==='teacher'||!PLAN||!PLAN.timer){el.style.display='none';return}
+ const t=PLAN.timer,r=ctRemain(t);if(r===null){el.style.display='none';return}
+ el.style.display='';el.className=(el.classList.contains('big')?'big ':'')+(r===0?'end':r<=60?'low':'')+(t.end?'':' paused');
+ el.innerHTML=`<span class="ct-l">⏱ ${esc(t.label)}</span><b>${r===0?'시간 종료':mmss(r)}</b>${t.end?'':'<small>일시정지</small>'}`;
+ if(r===0&&t.end&&!CT_BUZZ){CT_BUZZ=true;try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch(e){}toast('⏰ ‘'+t.label+'’ 시간이 끝났습니다.')}
+ if(r>0)CT_BUZZ=false}
+setInterval(()=>{try{ctPaint();if(ME&&ME.role==='teacher'&&UI.tpage==='timer')ctBigPaint()}catch(e){}},1000);
+setInterval(async()=>{try{if(ME&&ME.role==='student'&&ME.class_code&&!document.hidden)await loadPlan(ME.class_code)}catch(e){}},20000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ME&&ME.role==='student'&&ME.class_code)loadPlan(ME.class_code)});
+/* 교수자: 수업 타이머 화면 (크게 띄우기) */
+function ctCode(){const all=CLASSES.filter(c=>c.code);if(!UI.pclass||!all.some(c=>c.code===UI.pclass))UI.pclass=(all[0]||{}).code;return UI.pclass}
+function timerPage(){const all=CLASSES.filter(c=>c.code),code=ctCode(),t=(PLANS[code]||{}).timer,cls=all.find(c=>c.code===code)||{};
+ if(TD.planMissing)return heroT('수업 타이머','')+'<div class="notice w">수업 타이머를 쓰려면 Supabase에서 추가 SQL을 실행해야 합니다.</div>';
+ return `<div class="tabs" style="margin-bottom:12px">${all.map(c=>`<button class="${c.code===code?'on':''}" onclick="UI.pclass='${esc(c.code)}';render()">${esc(c.name)}</button>`).join('')}</div>
+ <div class="ctbig" id="ctbig"><div class="cb-c">${esc(cls.name||'')}</div><div class="cb-l" id="cbl">${t?esc(t.label):'타이머가 꺼져 있습니다'}</div><div class="cb-t" id="cbt">${t?mmss(ctRemain(t)):'--:--'}</div><div class="cb-bar"><i id="cbbar"></i></div><div class="cb-s" id="cbs">${t?(t.end?'진행 중 · 학생 화면에도 보입니다':'일시정지'):'아래에서 활동을 고르면 바로 시작됩니다'}</div></div>
+ <div class="card"><h3>활동 고르고 시작</h3><p class="hint">누르면 바로 시작되고, 이 분반 학생들의 화면 오른쪽 아래에 남은 시간이 뜹니다(20초마다 맞춰짐). 이 화면을 프로젝터로 띄워도 됩니다.</p>
+  <div class="row" style="gap:6px;flex-wrap:wrap">${CT_PRESETS.map(([l,m],k)=>`<button class="btn s ${t&&t.label===l?'p':''}" onclick="ctStart('${code}',${k})">${l} · ${m}분</button>`).join('')}</div>
+  <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><input class="t" id="ctl" style="width:180px" placeholder="직접 이름 (예: 질문 받기)"><input class="t" id="ctm" type="number" min="1" max="120" style="width:90px" placeholder="분"><button class="btn s" onclick="ctStart('${code}',-1)">▶ 직접 시작</button></div></div>
+ <div class="card"><h3>조절</h3><div class="row" style="gap:6px;flex-wrap:wrap">
+  <button class="btn" onclick="ctCtl('${code}','pause')" ${!t||!t.end?'disabled':''}>⏸ 일시정지</button><button class="btn" onclick="ctCtl('${code}','resume')" ${!t||t.end?'disabled':''}>▶ 계속</button>
+  <button class="btn" onclick="ctCtl('${code}','plus')" ${!t?'disabled':''}>＋1분</button><button class="btn" onclick="ctCtl('${code}','minus')" ${!t?'disabled':''}>－1분</button>
+  <button class="btn" onclick="ctCtl('${code}','stop')" ${!t?'disabled':''}>■ 끄기</button>
+  <button class="btn p" onclick="ctFull()">📺 전체 화면</button></div>
+  <p class="hint" style="margin-top:8px">학생 화면은 20초마다 맞춰지므로 조절 후 최대 20초쯤 늦게 반영될 수 있습니다. 조 모임 안의 1인 6분 타이머는 학생 쪽 조 모임 화면에서 따로 돌립니다.</p></div>`}
+function ctBigPaint(){const t=(PLANS[ctCode()]||{}).timer,el=$('#cbt');if(!el)return;const r=ctRemain(t);
+ el.textContent=t?(r===0?'시간 종료':mmss(r)):'--:--';const box=$('#ctbig');if(box){box.classList.toggle('low',!!t&&r<=60&&r>0);box.classList.toggle('end',!!t&&r===0)}
+ const bar=$('#cbbar');if(bar)bar.style.width=t&&t.total?Math.max(0,Math.min(100,r/t.total*100))+'%':'0'}
+async function ctSave(code,v){const r=await db.from('class_plan').upsert({code,...v,updated_at:new Date().toISOString()},{onConflict:'code'});
+ if(r.error){toast(/column|schema/i.test(r.error.message)?'수업 타이머를 쓰려면 Supabase에서 추가 SQL을 실행해야 합니다.':'저장 실패: '+r.error.message);return false}
+ const cur=PLANS[code]||{steps:[],note:''};PLANS[code]=Object.assign(cur,{timer:ctOf({timer_label:v.timer_label??(cur.timer||{}).label,timer_end:v.timer_end,timer_left:v.timer_left,timer_total:v.timer_total??(cur.timer||{}).total})});render();return true}
+async function ctStart(code,k){let l,m;if(k<0){l=($('#ctl').value||'').trim()||'활동';m=parseInt($('#ctm').value,10);if(!(m>0&&m<=180))return toast('분을 1~180 사이로 넣으세요.')}else[l,m]=CT_PRESETS[k];
+ if(await ctSave(code,{timer_label:l,timer_end:new Date(Date.now()+m*60000).toISOString(),timer_left:null,timer_total:m*60}))toast(`‘${l}’ ${m}분 시작`)}
+async function ctCtl(code,a){const t=(PLANS[code]||{}).timer;if(!t)return;const r=ctRemain(t);
+ if(a==='pause')return ctSave(code,{timer_label:t.label,timer_end:null,timer_left:r,timer_total:t.total});
+ if(a==='resume')return ctSave(code,{timer_label:t.label,timer_end:new Date(Date.now()+r*1000).toISOString(),timer_left:null,timer_total:t.total});
+ if(a==='plus'||a==='minus'){const d=a==='plus'?60:-60,nr=Math.max(0,r+d);return ctSave(code,t.end?{timer_label:t.label,timer_end:new Date(Date.now()+nr*1000).toISOString(),timer_left:null,timer_total:Math.max(t.total,nr)}:{timer_label:t.label,timer_end:null,timer_left:nr,timer_total:Math.max(t.total,nr)})}
+ if(a==='stop'){if(!confirm('타이머를 끌까요? 학생 화면에서도 사라집니다.'))return;return ctSave(code,{timer_label:'',timer_end:null,timer_left:null,timer_total:0})}}
+function ctFull(){const e=$('#ctbig');if(!e)return;(e.requestFullscreen?e.requestFullscreen():e.webkitRequestFullscreen?e.webkitRequestFullscreen():null)}
 /* ===== 오늘 활동 (교수자가 분반별로 지정) ===== */
 let PLAN={steps:[],note:''},PLAN_MISSING=false,PLANS={};
 async function loadPlan(code){
  const r=await db.from('class_plan').select('*').eq('code',code).maybeSingle();
  if(r.error){PLAN_MISSING=true;PLAN={steps:[],note:''};return}
- PLAN=r.data?{steps:(r.data.steps||[]).filter(n=>n>=1&&n<=12),note:r.data.note||''}:{steps:[],note:''};
+ PLAN=r.data?{steps:(r.data.steps||[]).filter(n=>n>=1&&n<=12),note:r.data.note||'',timer:ctOf(r.data)}:{steps:[],note:'',timer:null};ctPaint();
 }
 const inPlan=i=>PLAN.steps.length>0&&PLAN.steps.includes(i);
 function planStart(){if(!PLAN.steps.length||inPlan(S.step))return null;const f=doneFlags(S,MY,MYREV.n,MYDR);const t=PLAN.steps.find(i=>!f[i]);return t===undefined?null:t}
@@ -326,7 +372,7 @@ async function demoSwitch(id){if(debouncers.save){clearTimeout(debouncers.save);
 async function demoReset(k){if(!confirm('체험 데이터를 처음 상태로 되돌릴까요?'))return;db._reset(k);ME=db._me();await afterLogin()}
 function recvCount(){if(!MY)return 0;return MY.comments.filter(c=>!c.auto&&c.author!==ME.id).length+MY.feedback.length+((MYDR&&MYDR.received)||[]).filter(r=>r.summary&&r.summary.submitted).length}
 function newRecv(){const k='aidt-seen9-'+ME.id,n=recvCount();let seen=0;try{seen=+localStorage.getItem(k)||0;if(S.step===9){localStorage.setItem(k,n);return 0}}catch(e){}return Math.max(0,n-seen)}
-function renderNav(){
+function renderNav(){try{ctPaint()}catch(e){}
  const fl=$('#flow');
  if(ME.role==='teacher'){
   $('#gprog').style.display='none';
@@ -334,6 +380,7 @@ function renderNav(){
    <button class="fs wide ${UI.tpage==='dash'?'on':''}" onclick="tgo('dash')"><i>★</i><span>학생 현황</span></button>
    <button class="fs wide ${UI.tpage==='drafts'?'on':''}" onclick="tgo('drafts')"><i>📄</i><span>초고 올리기</span></button>
    <button class="fs wide ${UI.tpage==='plan'?'on':''}" onclick="tgo('plan')"><i>📌</i><span>오늘 활동·조 편성</span></button>
+   <button class="fs wide ${UI.tpage==='timer'?'on':''}" onclick="tgo('timer')"><i>⏱</i><span>수업 타이머</span></button>
    <button class="fs wide ${UI.tpage==='classes'?'on':''}" onclick="tgo('classes')"><i>#</i><span>분반·참여 코드</span></button></div></div></div>`;
   return;
  }
@@ -1282,7 +1329,7 @@ async function loadTeacher(){
  const [info,rt]=await Promise.all([db.from('student_info').select('*').then(r=>r.error?[]:(r.data||[])),db.from('peer_ratings').select('*').then(r=>r.error?null:(r.data||[]))]);
  TD={projects,comments,feedback,dr,info:{},rt:rt||[],rtMissing:rt===null};info.forEach(x=>TD.info[x.id]=x);
  const [pl,as,en]=await Promise.all([db.from('class_plan').select('*'),db.from('peer_assign').select('*'),db.from('endorsements').select('*')]);
- TD.planMissing=!!pl.error;PLANS={};(pl.data||[]).forEach(x=>PLANS[x.code]={steps:x.steps||[],note:x.note||''});
+ TD.planMissing=!!pl.error;PLANS={};(pl.data||[]).forEach(x=>PLANS[x.code]={steps:x.steps||[],note:x.note||'',timer:ctOf(x)});
  TD.assign=as.error?null:(as.data||[]);TD.endorse=en.error?null:(en.data||[]);
  const ro=await db.from('roster').select('*');TD.roster=ro.error?null:(ro.data||[]);
  const df=await db.from('drafts').select('id,class_code,owner_name,student,title,file_name,chars,uploaded_by,created_at').order('created_at',{ascending:false});TD.drafts=df.error?null:(df.data||[]);
@@ -1646,7 +1693,7 @@ function render(){
  if(!ME)return;
  const hd=document.querySelector('header');if(hd)document.documentElement.style.setProperty('--hh',hd.offsetHeight+'px');
  renderWho();renderNav();
- if(ME.role==='teacher'){$('#main').innerHTML=(UI.tpage==='classes'?classesPage():UI.tpage==='plan'?planPage():UI.tpage==='drafts'?draftsPage():teacherDash())+toolsHTML();return}
+ if(ME.role==='teacher'){$('#main').innerHTML=(UI.tpage==='classes'?classesPage():UI.tpage==='plan'?planPage():UI.tpage==='drafts'?draftsPage():UI.tpage==='timer'?timerPage():teacherDash())+toolsHTML();return}
  if(!S)return;
  if(LIVE&&!INFO&&!INFO_MISSING)return showInfo(false);
  $('#main').innerHTML=planBar()+(UI.shelf?shelfPage():VIEWS[S.step]())+toolsHTML();afterDraftRender();
