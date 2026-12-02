@@ -1,0 +1,20 @@
+name: check-timer
+on:
+  push:
+    paths: ['check/RUN']
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          U=$(grep -o 'supabaseUrl:\s*"[^"]*"' config.js | sed 's/.*"\(.*\)"/\1/')
+          K=$(grep -o 'supabaseAnonKey:\s*"[^"]*"' config.js | sed 's/.*"\(.*\)"/\1/')
+          for c in "class_code,steps" "timer_label,timer_end,timer_left,timer_total"; do
+            echo "== class_plan: $c" >> check/log.txt
+            curl -s -w " [HTTP %{http_code}]" "$U/rest/v1/class_plan?select=$c&limit=0" -H "apikey: $K" >> check/log.txt; echo >> check/log.txt
+          done
+          git config user.name github-actions && git config user.email actions@github.com
+          git add check/log.txt && git commit -m "타이머 점검 결과 [skip ci]" && git push
