@@ -1306,9 +1306,10 @@ async function loadEndorse(){const r=await db.from('endorsements').select('*');E
 const endBadge=(k,t)=>ENDORSE.has(k+':'+t)?'<span class="endorse" title="교수자가 좋은 피드백으로 추천했습니다">👍 교수자 추천</span>':'';
 const PRESETS=[['요약하기',[1,2]],['AI 피드백',[5,6]],['동료 피드백',[7,8]],['받은 의견 답하기',[9]],['자가 점검(역개요)',[3,4]],['수정개요',[10]],['성찰·제출',[11]]];
 function planPage(){
- const cs=CLASSES.filter(c=>c.code);
- return heroT('오늘 활동 · 짝 배정','분반마다 오늘 수업에서 할 단계를 순서대로 정하고, 8단계 초고 상세 검토의 짝을 배정합니다.')+
+ const all=CLASSES.filter(c=>c.code);if(!UI.pclass||!all.some(c=>c.code===UI.pclass))UI.pclass=(all[0]||{}).code;const cs=all.filter(c=>c.code===UI.pclass);
+ return heroT('오늘 활동 · 조 편성','분반을 골라 오늘 수업에서 할 단계를 순서대로 정하고, 조 편성과 8단계 지정 동료를 확인합니다.')+
  (TD.planMissing?'<div class="notice w">이 기능을 쓰려면 Supabase에서 추가 SQL을 실행해야 합니다.</div>':'')+
+ `<div class="tabs" style="margin-bottom:14px">${all.map(c=>`<button class="${c.code===UI.pclass?'on':''}" onclick="UI.pclass='${esc(c.code)}';render()">${esc(c.name)}</button>`).join('')}</div>`+
  cs.map(c=>{const ed=UI.planEdit&&UI.planEdit[c.code],cur=PLANS[c.code]||{steps:[],note:''},st=ed?ed.steps:cur.steps,note=ed?ed.note:cur.note;
   return `<div class="card"><h3>${esc(c.name)} <span class="hint">${esc(c.code)}</span></h3>
   <p class="hint">학생 화면 맨 위에 ‘오늘 할 일’로 보이고, 로그인하면 그중 아직 안 한 첫 단계로 바로 이동합니다. 다른 단계는 흐리게 표시됩니다(들어갈 수는 있음).</p>
