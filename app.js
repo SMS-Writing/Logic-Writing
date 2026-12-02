@@ -1,4 +1,4 @@
-/* 논증으로 완성하는 소논문형 보고서 — 앱 본체
+/* 비판적 AI 활용과 동료 피드백으로 완성하는 소논문형 보고서 — 앱 본체
    서버(Supabase)가 config.js에 설정되어 있으면 공유 저장소를 쓰고,
    없으면 같은 코드로 '체험 모드'(이 브라우저에만 저장)로 동작합니다. */
 'use strict';
@@ -16,8 +16,12 @@ const STEPS=[
  {t:'지정 동료 초고 상세 검토',s:'내가 검토하기 · LMS 원고 전체 · 내용·구성·표현 메모',g:'Ⅲ. 동료와 주고받기',give:true,goal:'LMS 토론 게시판에 올라온 지정 동료 1명의 초고 전체를 자세히 읽고, 내용·구성·표현·인용 영역으로 나누어 점검하고 메모하며 수정 방향을 제안한다.'},
  {t:'받은 의견에 답하기',s:'내가 검토받기 · 이해·판단·반영 계획',g:'Ⅲ. 동료와 주고받기',recv:true,goal:'동료와 교수자에게 받은 메모·종합 피드백·초고 검토마다 어떻게 이해했는지, 수용 여부와 이유, 어떻게 반영할지 답한다.'},
  {t:'수정개요 작성',s:'단락 이동·통합·추가·삭제',g:'Ⅳ. 고쳐 쓰기 설계',goal:'자기 점검·AI 조언·동료 피드백을 종합해, 수정 후 단락 배열과 요지로 새 글의 설계도를 만든다.'},
- {t:'학습 성찰과 제출',s:'판단 이유 정리',g:'Ⅳ. 고쳐 쓰기 설계',goal:'무엇을 왜 그렇게 고치기로 했는지 설명하고 학습 기록을 제출한다.'}
+ {t:'학습 성찰과 제출',s:'판단 이유 정리',g:'Ⅳ. 고쳐 쓰기 설계',goal:'무엇을 왜 그렇게 고치기로 했는지 설명하고 학습 기록을 제출한다.'},
+ {t:'조 모임',s:'3분 설명 · 메모를 말로 전하기 · 원문 토의',g:'Ⅲ. 동료와 주고받기',goal:'조원 앞에서 6단락 요약문을 바탕으로 3분 안에 내 글을 설명하고, 조원은 남긴 메모를 말로 전하며, 지정 동료와 원문에 대해 토의한다. 말로 새로 들은 의견은 메모로 남긴다.'}
 ];
+const ORDER=[0,1,2,3,4,5,6,7,8,12,9,10,11];
+const nextOf=i=>ORDER[ORDER.indexOf(i)+1],prevOf=i=>ORDER[ORDER.indexOf(i)-1];
+const sn=i=>i===12?'조 모임':i+'단계';const sym=i=>i===12?'🗣':i;
 const ROLES=['서론·문제 제기','논제 제시','근거','예시·사례','반론','재반박','한계·조건','결론'];
 const RELS=['근거 제시 (왜냐하면)','결론 도출 (따라서)','예시 (예를 들어)','대조·반론 (그러나)','추가 (또한)','구체화 (즉)','전환 (한편)'];
 const AN=[['evidence','근거','요지를 뒷받침하는 이유·자료'],['example','예시','근거를 구체화하는 사례'],['premise','전제','근거→주장에 필요한 숨은 가정'],['counter','반론','예상되는 반대 의견'],['rebuttal','반박','반론에 대한 응답']];
@@ -34,9 +38,9 @@ const REFQ=['단락 요지를 쓰기 가장 어려웠던 단락은 어디였고,
 const OUTQ=['① 요지만 이어 읽었을 때 중심 주장이 입증되었다고 느껴지나요? 가장 약한 연결은 몇 단락과 몇 단락 사이이며, 왜 약한가요?','② 두 단락의 순서를 바꿔도 글이 성립한다면, 그 두 단락의 관계는 무엇인가요?','③ 이 글에 대한 가장 강한 반론을 한 문장으로 쓰고, 그것이 어느 단락에서 다뤄지는지(혹은 다뤄지지 않는지) 쓰세요.'];
 const FBQ=[['good','① 설득력 있게 구성된 부분은 무엇인가요?','잘된 점'],['need','② 근거가 더 필요한 주장은 무엇인가요?','근거가 필요한 주장'],['arrange','③ 단락 배열이나 연결에서 보완할 점은 무엇인가요?','배열·연결 보완'],['question','④ 글쓴이가 검토해 볼 질문이나 수정 제안은 무엇인가요?','검토 질문·제안']];
 const CHK=['좋았던 점을 구체적으로 짚었는가?','논리적 비약이나 설명이 필요한 지점을 지적했는가?','고칠 문장을 대신 쓰지 않고, 질문이나 방향으로 제시했는가?','인신 평가가 아니라 글의 내용과 구성에 초점을 두었는가?'];
-const CHEER=['좋은 글은 처음부터 완성되지 않습니다. 고쳐 쓰는 과정이 곧 생각하는 과정입니다.','중심 주장 한 문장이 선명하면, 나머지 단락이 갈 길을 압니다.','요지가 한 문장으로 안 써진다면, 고칠 곳을 하나 찾은 것입니다.','보이지 않던 전제를 찾아내는 순간, 논증이 단단해집니다.','뼈대만 남겨 보면, 글이 정말 하고 싶은 말이 드러납니다.','좋은 질문을 던지는 사람이 좋은 답을 얻습니다.','받아들일지 말지 스스로 판단하는 힘, 그것이 비판적 사고입니다.','읽은 그대로 솔직하게 말해 주는 것이 동료에게 주는 가장 큰 도움입니다.','글 전체를 읽어 주는 동료는 가장 정직한 첫 독자입니다. 나도 그런 독자가 되어 줍시다.','모든 의견을 따를 필요는 없습니다. 이유 있는 판단이면 충분합니다.','설계도가 분명하면, 고쳐 쓰기는 생각보다 빨리 끝납니다.','여기까지 온 과정 자체가 이미 한 걸음 성장한 글쓰기입니다.'];
-const JLAB=['','글 올리기','요지 쓰기','논증 요소','역개요 점검','AI에 묻기','AI 답 판단','요약문 메모','초고 상세 검토','받은 의견 답하기','수정개요','성찰·제출'];
-const PHASES=[['Ⅰ','내 글 분석',[1,2,3,4],'#1f4e9c','분석'],['Ⅱ','AI 활용',[5,6],'#23808f','AI'],['Ⅲ','동료와 주고받기',[7,8,9],'#3aa0c4','동료'],['Ⅳ','고쳐 쓰기 설계',[10,11],'#d9a441','설계']];
+const CHEER=['좋은 글은 처음부터 완성되지 않습니다. 고쳐 쓰는 과정이 곧 생각하는 과정입니다.','중심 주장 한 문장이 선명하면, 나머지 단락이 갈 길을 압니다.','요지가 한 문장으로 안 써진다면, 고칠 곳을 하나 찾은 것입니다.','보이지 않던 전제를 찾아내는 순간, 논증이 단단해집니다.','뼈대만 남겨 보면, 글이 정말 하고 싶은 말이 드러납니다.','좋은 질문을 던지는 사람이 좋은 답을 얻습니다.','받아들일지 말지 스스로 판단하는 힘, 그것이 비판적 사고입니다.','읽은 그대로 솔직하게 말해 주는 것이 동료에게 주는 가장 큰 도움입니다.','글 전체를 읽어 주는 동료는 가장 정직한 첫 독자입니다. 나도 그런 독자가 되어 줍시다.','모든 의견을 따를 필요는 없습니다. 이유 있는 판단이면 충분합니다.','설계도가 분명하면, 고쳐 쓰기는 생각보다 빨리 끝납니다.','여기까지 온 과정 자체가 이미 한 걸음 성장한 글쓰기입니다.','말로 설명해 보면 내 글에서 흐릿한 곳이 스스로 들립니다.'];
+const JLAB=['','글 올리기','요지 쓰기','논증 요소','역개요 점검','AI에 묻기','AI 답 판단','요약문 메모','초고 상세 검토','받은 의견 답하기','수정개요','성찰·제출','조 모임'];
+const PHASES=[['Ⅰ','내 글 분석',[1,2,3,4],'#1f4e9c','분석'],['Ⅱ','AI 활용',[5,6],'#23808f','AI'],['Ⅲ','동료와 주고받기',[7,8,12,9],'#3aa0c4','동료'],['Ⅳ','고쳐 쓰기 설계',[10,11],'#d9a441','설계']];
 let DONE_SEEN=null;
 const AI_MAX=5;
 const ABS=/(모든|항상|반드시|전혀|절대|누구나|무조건|완전히|결코)/;
@@ -125,7 +129,7 @@ async function boot(){
   await afterLogin();
  }catch(e){$('#main').innerHTML=`<div class="notice w">불러오기 오류: ${esc(e.message||e)}</div>`}
 }
-function blankData(){return {selfchk:{},title:'',author:ME?ME.name:'',thesis:'',paras:[],outline:['','',''],ai:[],aiExtra:'',applied:{},rev:[],revLogic:'',revReason:'',roAI:'',revAI:'',reflect:REFQ.map(()=>''),status:'진행 중',intro:false,step:0}}
+function blankData(){return {selfchk:{},title:'',author:ME?ME.name:'',thesis:'',paras:[],outline:['','',''],ai:[],aiExtra:'',applied:{},rev:[],revLogic:'',revReason:'',roAI:'',revAI:'',meetNotes:'',reflect:REFQ.map(()=>''),status:'진행 중',intro:false,step:0}}
 async function afterLogin(){
  const ps=await q(db.from('profiles').select('*'));PEOPLE={};ps.forEach(p=>PEOPLE[p.id]=p);PEOPLE[ME.id]=ME;
  VIEW=null;CUR=null;UI.pending=null;
@@ -146,7 +150,7 @@ let PLAN={steps:[],note:''},PLAN_MISSING=false,PLANS={};
 async function loadPlan(code){
  const r=await db.from('class_plan').select('*').eq('code',code).maybeSingle();
  if(r.error){PLAN_MISSING=true;PLAN={steps:[],note:''};return}
- PLAN=r.data?{steps:(r.data.steps||[]).filter(n=>n>=1&&n<=11),note:r.data.note||''}:{steps:[],note:''};
+ PLAN=r.data?{steps:(r.data.steps||[]).filter(n=>n>=1&&n<=12),note:r.data.note||''}:{steps:[],note:''};
 }
 const inPlan=i=>PLAN.steps.length>0&&PLAN.steps.includes(i);
 function planStart(){if(!PLAN.steps.length||inPlan(S.step))return null;const f=doneFlags(S,MY,MYREV.n,MYDR);const t=PLAN.steps.find(i=>!f[i]);return t===undefined?null:t}
@@ -154,7 +158,7 @@ function planBar(){
  if(!PLAN.steps.length)return '';
  const f=doneFlags(S,MY,MYREV.n,MYDR),all=PLAN.steps.every(i=>f[i]);
  return `<div class="planbar"><div class="pb-h"><b>📌 오늘 할 일</b>${PLAN.note?`<span>${esc(PLAN.note)}</span>`:''}${all?'<em>모두 끝! 🎉</em>':''}</div>
- <div class="pchips">${PLAN.steps.map((i,k)=>`${k?'<span class="parr">→</span>':''}<button class="pchip ${f[i]?'done':''} ${S.step===i?'cur':''}" onclick="go(${i})"><i>${f[i]?'✓':i}</i>${JLAB[i]}</button>`).join('')}</div></div>`;
+ <div class="pchips">${PLAN.steps.map((i,k)=>`${k?'<span class="parr">→</span>':''}<button class="pchip ${f[i]?'done':''} ${S.step===i?'cur':''}" onclick="go(${i})"><i>${f[i]?'✓':sym(i)}</i>${JLAB[i]}</button>`).join('')}</div></div>`;
 }
 async function loadCtx(pid){
  const [project,comments,feedback,reader]=await Promise.all([
@@ -195,7 +199,7 @@ function showAuth(mode){
  $('#who').innerHTML=LIVE&&mode==='join'?`<button class="btn s" onclick="logout()">로그아웃</button>`:'';
  const tab=UI.auth;
  $('#main').innerHTML=`<div class="authwrap">
-  <span class="authart">${ART.welcome()}</span><h2 style="text-align:center;margin:4px 0">논증으로 완성하는 소논문형 보고서</h2><p class="hint" style="text-align:center">AI·동료·자가 피드백과 역개요·수정개요 작성 디지털 교과서</p>
+  <span class="authart">${ART.welcome()}</span><h2 style="text-align:center;margin:4px 0">비판적 AI 활용과 동료 피드백으로 완성하는 소논문형 보고서</h2><p class="hint" style="text-align:center">자가 검토(역개요·수정개요)와 말하기·쓰기를 잇는 디지털 교과서</p>
   ${tab==='join'?`<div class="card"><h3>수업 참여</h3><p class="hint">로그인은 되었지만 아직 수업에 참여하지 않았습니다.</p>${joinFields()}<button class="btn p" style="width:100%;margin-top:12px" onclick="doJoin()">수업 참여하기</button></div>`:`
   <div class="tabs"><button class="${tab==='login'?'on':''}" onclick="showAuth('login')">로그인</button><button class="${tab==='signup'?'on':''}" onclick="showAuth('signup')">처음 가입</button></div>
   <div class="card">
@@ -299,10 +303,10 @@ function doneFlags(D,X,rev,DR){
  return [!!D.intro,P.length>=2&&len(D.thesis)>=10,P.length>0&&P.every(p=>gistState(p).ok),P.length>0&&P.every(anOK),(D.outline||[]).every(r=>len(r)>=20)&&selfDone(D),
   pts.length>0,pts.length>0&&pts.every(p=>p.verdict&&len(p.reason)>=20&&(p.verdict==='거부'||len(p.plan)>=10)),rev>0,DR.given.some(r=>r.summary&&r.summary.submitted),
   (need.length+fb.length+recv.length)>0&&need.every(c=>respOK(c.resp))&&fb.every(f=>respOK(f.resp))&&recv.every(drRespDone),
-  (D.rev||[]).length>=2&&D.rev.every(r=>len(r.gist)>=10||r.op==='삭제')&&len(D.revReason)>=20,D.status==='제출 완료'];
+  (D.rev||[]).length>=2&&D.rev.every(r=>len(r.gist)>=10||r.op==='삭제')&&len(D.revReason)>=20,D.status==='제출 완료',len(D.meetNotes)>=10];
 }
 const stepDone=i=>!!S&&doneFlags(S,MY,MYREV.n,MYDR)[i];
-const pctOf=f=>Math.round(f.slice(1).filter(Boolean).length/11*100);
+const pctOf=f=>Math.round(f.slice(1).filter(Boolean).length/12*100);
 const gistsDone=()=>S.paras.length>0&&S.paras.every(p=>gistState(p).ok);
 const anDone=()=>S.paras.length>0&&S.paras.every(anOK);
 function locked(i){return false}
@@ -335,13 +339,13 @@ function renderNav(){
  }
  const f=doneFlags(S,MY,MYREV.n,MYDR);
  const nw=newRecv();
- const item=i=>`<button class="fs ${i===9&&nw?'newdot':''} ${S.step===i?'on':''} ${f[i]?'done':''} ${PLAN.steps.length&&!inPlan(i)?'off':''} ${inPlan(i)?'today':''} ${STEPS[i].give?'give':''} ${STEPS[i].recv?'recv':''}" onclick="go(${i})" title="${i}. ${STEPS[i].t}"><i>${f[i]?'✓':i}</i><span>${STEPS[i].give?'✍️ ':STEPS[i].recv?'📥 ':''}${JLAB[i]}</span></button>`;
+ const item=i=>`<button class="fs ${i===9&&nw?'newdot':''} ${S.step===i?'on':''} ${f[i]?'done':''} ${PLAN.steps.length&&!inPlan(i)?'off':''} ${inPlan(i)?'today':''} ${STEPS[i].give?'give':''} ${STEPS[i].recv?'recv':''}" onclick="go(${i})" title="${sn(i)} · ${STEPS[i].t}"><i>${f[i]?'✓':sym(i)}</i><span>${STEPS[i].give?'✍️ ':STEPS[i].recv?'📥 ':''}${JLAB[i]}</span></button>`;
  fl.innerHTML=`<div class="flowin"><button class="fintro ${S.step===0?'on':''}" onclick="go(0)" title="학습 안내"><i>i</i><span>안내</span></button>
   ${PHASES.map(([r,t,ids,c,sh],k)=>`${k?'<span class="farrow">›</span>':''}<div class="ph ${ids.includes(S.step)?'cur':''}"><div class="ph-t"><b style="background:${c}"></b>${r}. <span class="pl">${t}</span><span class="ps">${sh}</span><em>${ids.filter(i=>f[i]).length}/${ids.length}</em></div><div class="ph-s">${ids.map(item).join('')}</div></div>`).join('')}</div>
-  <div class="fnow">${S.step?`${S.step}단계 · ${STEPS[S.step].t}`:'학습 안내'}</div>
+  <div class="fnow">${S.step?`${sn(S.step)} · ${STEPS[S.step].t}`:'학습 안내'}</div>
   <button class="fmini" onclick="UI.flowOpen=!UI.flowOpen;renderNav()" aria-expanded="${!!UI.flowOpen}">
-   <span class="fm-now"><b>${S.step?S.step+'단계':'안내'}</b> ${S.step?STEPS[S.step].t:'학습 안내'}${f[S.step]&&S.step?' ✓':''}</span>
-   <span class="fm-dots">${STEPS.slice(1).map((x,j)=>`<i class="${f[j+1]?'d':''} ${S.step===j+1?'c':''}"></i>`).join('')}</span>
+   <span class="fm-now"><b>${S.step?sn(S.step):'안내'}</b> ${S.step&&S.step!==12?STEPS[S.step].t:S.step?'':'학습 안내'}${f[S.step]&&S.step?' ✓':''}</span>
+   <span class="fm-dots">${ORDER.slice(1).map(i=>`<i class="${f[i]?'d':''} ${S.step===i?'c':''}"></i>`).join('')}</span>
    ${nw?'<span class="fm-new" onclick="event.stopPropagation();go(9)">● 새 의견</span>':''}<span class="fm-tog">${UI.flowOpen?'접기 ▴':'전체 단계 ▾'}</span></button>`;
  fl.classList.toggle('open',!!UI.flowOpen);
  const on=fl.querySelector('.fs.on');if(on&&fl.scrollWidth>fl.clientWidth)on.scrollIntoView({inline:'center',block:'nearest'});
@@ -358,26 +362,28 @@ async function go(n){
  if(locked(n))toast(n===5?'AI 단계는 중심 주장·모든 단락의 요지·논증 요소를 완성해야 열립니다.':'먼저 5단계에서 AI에게 질문하세요.');
  S.step=n;UI.sel=null;UI.pending=null;UI.flowOpen=false;$('#selbtn').style.display='none';save();
  if(n===7){VIEW=null;PEERS=await q(db.from('projects').select('*').eq('shared',true).neq('owner',ME.id).order('updated_at',{ascending:false}));PEERS=PEERS.filter(p=>p.class_code===ME.class_code)}
- if(n>=8&&n<=11){MY=await loadCtx(MYP.id);await loadDR()}
+ if(n>=8&&n<=12){MY=await loadCtx(MYP.id);await loadDR()}
+ if(n===12){PEERS=await q(db.from('projects').select('*').eq('shared',true).neq('owner',ME.id));PEERS=PEERS.filter(p=>p.class_code===ME.class_code);MYC=await q(db.from('comments').select('*').eq('author',ME.id));await loadRoster()}
  if(n===8){await loadCounts();await loadRoster()}
- if(n===7||n===8||n===1)await loadDrafts(ME.class_code);
+ if(n===7||n===8||n===1||n===5)await loadDrafts(ME.class_code);
  render();window.scrollTo(0,0);
 }
-function head(i,concept,open){const s=STEPS[i],dn=stepDone(i);return `<section class="hero">${dn&&i>0?'<span class="ribbon">✓ 완료한 단계</span>':''}<div class="htext"><span class="hstep">${i?i+'단계 · '+s.g.replace(/^[ⅠⅡⅢⅣ]+\. /,''):'시작하기'}${s.core?' · 핵심 활동':''}</span>${s.give?'<span class="hstep hrole">✍️ 내가 동료를 검토하는 페이지</span>':s.recv?'<span class="hstep hrole">📥 내가 받은 검토를 보는 페이지</span>':''}<h2>${s.t}</h2><p class="lead">${s.goal}</p><p class="cheer">✦ ${CHEER[i]}</p></div><div class="hart">${ART.hero(i)}</div></section>${concept?`<details class="concept" ${open&&!seenConcept(i)&&!isPhone()?'open':''}><summary>개념 익히기</summary>${concept}</details>`:''}`}
+function head(i,concept,open){const s=STEPS[i],dn=stepDone(i);return `<section class="hero">${dn&&i>0?'<span class="ribbon">✓ 완료한 단계</span>':''}<div class="htext"><span class="hstep">${i?sn(i)+' · '+s.g.replace(/^[ⅠⅡⅢⅣ]+\. /,''):'시작하기'}${s.core?' · 핵심 활동':''}</span>${s.give?'<span class="hstep hrole">✍️ 내가 동료를 검토하는 페이지</span>':s.recv?'<span class="hstep hrole">📥 내가 받은 검토를 보는 페이지</span>':''}<h2>${s.t}</h2><p class="lead">${s.goal}</p><p class="cheer">✦ ${CHEER[i]}</p></div><div class="hart">${ART.hero(i)}</div></section>${concept?`<details class="concept" ${open&&!seenConcept(i)&&!isPhone()?'open':''}><summary>개념 익히기</summary>${concept}</details>`:''}`}
 const isPhone=()=>window.innerWidth<=640;
 function seenConcept(i){const k='aidt-concept-'+(ME&&ME.id)+'-'+i;let v=false;try{v=!!localStorage.getItem(k);localStorage.setItem(k,'1')}catch(e){}return v}
 function heroT(t,lead){return `<section class="hero"><div class="htext"><span class="hstep">교수자</span><h2>${t}</h2><p class="lead">${lead}</p></div><div class="hart">${ART.hero('t')}</div></section>`}
 function nextBtn(i){
  if(inPlan(i)){const k=PLAN.steps.indexOf(i),nx=PLAN.steps[k+1];
   return `<div class="row" style="margin-top:18px">${k>0?`<button class="btn" onclick="go(${PLAN.steps[k-1]})">← 이전: ${STEPS[PLAN.steps[k-1]].t}</button>`:''}${nx!==undefined?`<button class="btn p" onclick="go(${nx})">오늘 할 일 다음: ${STEPS[nx].t} →</button>`:`<span class="notice i" style="margin:0">📌 오늘 할 일의 마지막 단계입니다. 마치면 교수자의 안내를 기다리세요.</span>`}</div>`}
- return i<11?`<div class="row" style="margin-top:18px">${i>0?`<button class="btn" onclick="go(${i-1})">← 이전</button>`:''}<button class="btn p" onclick="go(${i+1})">다음: ${STEPS[i+1].t} →</button></div>`:''}
+ const nx=nextOf(i),pv=prevOf(i);
+ return nx!==undefined?`<div class="row" style="margin-top:18px">${i>0&&pv!==undefined?`<button class="btn" onclick="go(${pv})">← 이전</button>`:''}<button class="btn p" onclick="go(${nx})">다음: ${STEPS[nx].t} →</button></div>`:''}
 
 /* ================= 0. 안내 ================= */
 function step0(){
  return head(0)+`
  <div class="card"><h3>이 교과서에서 하는 일</h3>
   <p>이미 써 둔 자신의 글을 <b>단락 요지</b>로 압축하고, 그 요지를 바탕으로 논증 구조를 분석·점검한 뒤, AI와 동료의 의견을 <b>비판적으로 검토</b>해 <b>수정개요</b>를 세웁니다. 이 교과서는 글을 대신 고쳐 주지 않습니다. 고쳐야 할 곳을 스스로 찾고, 왜 그렇게 고치는지 설명할 수 있게 돕습니다.</p>
-  <div class="flow">${STEPS.slice(1).map((s,i)=>`<span class="${s.core?'k':''}">${i+1} ${s.t}</span>${i<10?'<i>→</i>':''}`).join('')}</div>
+  <div class="flow">${ORDER.slice(1).map((i,k)=>`<span class="${STEPS[i].core?'k':''}">${sym(i)} ${STEPS[i].t}</span>${k<11?'<i>→</i>':''}`).join('')}</div>
  </div>
  <div class="journey"><h3>나의 고쳐 쓰기 여정</h3><p class="hint" style="margin:0 0 6px">단계를 마칠 때마다 돌다리가 초록색으로 바뀝니다. 마지막 깃발까지 가 봅시다.</p>${ART.journey(doneFlags(S,MY,MYREV.n,MYDR),S.step,JLAB)}</div>
  <div class="prin">
@@ -729,7 +735,26 @@ ${before}
 [수정개요]
 ${after}`;
 }
-const PT={ai5:()=>promptText(UI.pk||0),ro:()=>roPrompt(),rev:()=>revPrompt()};
+function fullPrompt(){const L=draftsOf(ME.id),d=L[0],body=d&&DBODY[d.id];
+ return `아래는 내가 쓴 소논문형 보고서 초고 전문이야. 위에는 내가 직접 정리한 중심 주장과 단락별 요지가 있어.
+
+[요청] ${PROMPTS[UI.pk||0][1]}
+그리고 내가 쓴 요지가 실제 단락 내용과 어긋나는 곳이 있으면 짚어 줘.
+
+[규칙]
+- 글을 대신 쓰거나 고친 문장을 제시하지 마. 고칠 방향만 말해.
+- 가장 중요한 지적 3가지만, 단락 번호와 함께, 각각 3문장 이내로 써.
+- 문장 다듬기(맞춤법·표현)보다 논증(주장·근거·연결)을 먼저 봐.
+
+[중심 주장]
+${S.thesis||'(1단계에서 쓴 중심 주장)'}
+
+[내가 쓴 단락별 요지]
+${S.paras.map((p,i)=>`${i+1}. ${p.gist||'(요지 미작성)'}`).join('\n')}
+
+[초고 전문]
+${body||'(초고를 불러오는 중이거나 아직 올라온 초고가 없습니다)'}`}
+const PT={ai5:()=>promptText(UI.pk||0),ro:()=>roPrompt(),rev:()=>revPrompt(),full:()=>fullPrompt()};
 function aiBar(kind){return `<div class="aibar"><button class="btn p" onclick="openAI('${kind}','chatgpt')">🤖 ChatGPT로 바로 묻기</button><button class="btn" onclick="openAI('${kind}','claude')">Claude 열기</button><button class="btn" onclick="openAI('${kind}','gemini')">Gemini 열기</button><button class="btn" onclick="openAI('${kind}','copy')">📋 복사만</button></div>
  <p class="hint" style="margin-top:6px">ChatGPT는 질문이 채워진 채로 열립니다. Claude·Gemini는 프롬프트가 복사된 채로 열리니 입력창에 붙여 넣으세요. 각자 자기 계정으로 로그인해서 씁니다.</p>`}
 function copyText(t){try{if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).catch(()=>fallbackCopy(t));return}}catch(e){}fallbackCopy(t)}
@@ -747,6 +772,14 @@ function aiCard(kind,title,intro,field,label){
  ${aiBar(kind)}
  <label class="f" style="margin-top:12px">${label}</label><textarea class="t" rows="4" maxlength="800" placeholder="AI 창을 내려 두고, 원문을 다시 확인해 맞다고 판단한 지적만 내 말로 적으세요. 받아들이지 않은 지적은 왜 아닌지도 적어 보세요." oninput="S.${field}=this.value;save()" ${NP}>${esc(S[field]||'')}</textarea>
  <p class="hint">이 칸은 붙여 넣기가 되지 않습니다.</p></div>`}
+function fullCard(){if(DRAFTS_MISSING)return '';const L=draftsOf(ME.id),d=L[0];
+ if(d&&DBODY[d.id]===undefined)draftBody(d.id).then(()=>{if(S.step===5)render()});
+ return `<div class="card aicard"><h3>①-2 내 초고 전문으로 묻기 <span class="hint" style="font-weight:600">(선택)</span></h3>
+ <p>요지로 물어본 뒤 원하면 <b>내 초고 전문</b>으로도 물어볼 수 있습니다. 위에서 고른 질문 유형과 <b>내가 쓴 요지</b>가 함께 들어가므로, AI가 ‘요지와 실제 단락이 어긋나는 곳’도 짚어 줍니다.</p>
+ <p class="hint">• 전문은 길어서 ChatGPT도 <b>복사해서 열기</b>로 열립니다. 열린 창에 붙여 넣으세요. • 내 글이므로 개인 정보(이름·학번)가 들어 있으면 지우고 보내세요. • AI가 고쳐 쓴 문장을 받아 옮기지 말고, 지적만 아래 ②에 <b>내 말로</b> 요약하세요. ‘물어본 내용’은 <b>내 초고 전문으로 물음</b>을 고르세요.</p>
+ ${d?`<p class="hint">보낼 초고: <b>${fmt(d.created_at)} · ${upBy(d)} 올림 · ${(d.chars||0).toLocaleString()}자</b> (새 버전은 1단계에서 올릴 수 있음)</p>
+ <details class="aipv"><summary>보낼 프롬프트 미리 보기</summary><div class="payload" style="max-height:260px;overflow:auto">${esc(fullPrompt())}</div></details>${DBODY[d.id]!==undefined?aiBar('full'):'<p class="hint">초고를 불러오는 중…</p>'}`
+ :'<div class="notice w">아직 홈페이지에 내 초고가 없습니다. 교수자가 올리기를 기다리거나 1단계에서 ‘새 초고 올리기’로 올려 주세요.</div>'}</div>`}
 function step5(){
  const k=UI.pk||0,pSel=(j)=>`<select class="t" id="ex_p${j}" style="width:auto"><option value="">관련 단락</option><option value="all">전체</option>${S.paras.map((_,i)=>`<option value="${i}">${i+1}단락</option>`).join('')}</select>`;
  const ready=gistsDone()&&len(S.thesis)>=10;
@@ -758,10 +791,11 @@ function step5(){
   <div class="payload" id="pl">${esc(promptText(k))}</div>
   <div style="margin-top:10px">${aiBar('ai5')}</div>
  </div>
+ ${fullCard()}
  <div class="card"><h3>② AI의 답을 내 말로 요약해 적기</h3>
   <div class="notice a">AI 답을 <b>그대로 옮겨 적지 마세요.</b> 끝까지 읽고 생각한 뒤, AI 창을 닫거나 내려 두고 <b>기억나는 핵심을 내 말로</b> 쓰세요. 이 칸은 붙여 넣기가 되지 않습니다. 지적이 3개보다 적으면 나머지 칸은 비워 둡니다.</div>
   <div class="row"><label class="f" style="margin:0">사용한 AI</label><select class="t" id="ex_tool" style="width:auto"><option>ChatGPT</option><option>Claude</option><option>Gemini</option><option>기타</option></select>
-   <label class="f" style="margin:0 0 0 8px">물어본 내용</label><select class="t" id="ex_type" style="width:auto">${PROMPTS.map(([t],i)=>`<option ${k===i?'selected':''}>${t}</option>`).join('')}<option>내가 만든 질문</option></select></div>
+   <label class="f" style="margin:0 0 0 8px">물어본 내용</label><select class="t" id="ex_type" style="width:auto">${PROMPTS.map(([t],i)=>`<option ${k===i?'selected':''}>${t}</option>`).join('')}<option>내 초고 전문으로 물음</option><option>내가 만든 질문</option></select></div>
   ${[0,1,2].map(j=>`<label class="f">AI 지적 ${j+1} — 무엇이 왜 문제라고 했는가 (내 말로)</label><div class="row" style="align-items:flex-start">${pSel(j)}<textarea class="t" id="ex_t${j}" rows="2" maxlength="200" style="flex:1;min-width:220px" placeholder="예: 2단락에서 ‘반복되면 능력을 잃는다’는 건 확인 안 된 예측이라 근거가 필요하다고 함" ${NP}></textarea></div>`).join('')}
   <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="ex_ok"> AI의 문장을 옮겨 적지 않고, 이해한 내용을 내 말로 요약했습니다.</label>
   <div class="row" style="margin-top:10px"><button class="btn p" onclick="saveExt()">요약 저장하고 6단계에서 판단하기 →</button></div>
@@ -970,7 +1004,8 @@ function stepRecv(){
  return head(9,`<p>받은 의견마다 세 가지를 답합니다. ① 이 의견을 <b>어떻게 이해했는가</b>, ② <b>수용·부분 수용·보류</b> 중 어떤 판단을 했고 왜 그런가, ③ 수정개요에 <b>어떻게 반영할 것인가</b>. 모든 제안을 그대로 받아들일 필요는 없습니다. 보류할 때는 <b>‘좋지만 시간상 어려움’</b>인지 <b>‘다른 의견이 있음’</b>인지 고르고, 그 이유나 내 생각을 쓰세요.</p>`,true)+`
  ${MYP.shared?'':'<div class="notice w">아직 내 글을 동료에게 공개하지 않았습니다. 7단계에서 요약문을 공개해야 동료의 메모를 받을 수 있습니다. 교수자의 의견과 8단계 초고 검토는 공개 여부와 관계없이 도착합니다.</div>'}
  <div class="stats"><div class="stat"><b>${md}/${n.length}</b>메모 답변</div><div class="stat"><b>${fd}/${MY.feedback.length}</b>종합 피드백 답변</div><div class="stat"><b>${dd}/${recv.length}</b>초고 검토 답변</div>${RATE_MISSING?'':(()=>{const T=rateTargets();return `<div class="stat"><b>${T.filter(t=>RATINGS[t.kind+':'+t.target]).length}/${T.length}</b>🔒 도움 정도 평가</div>`})()}<button class="btn s" onclick="go(9)">↻ 새 의견 확인</button></div>
- ${RATE_MISSING?'':'<div class="notice i">🔒 동료의 의견마다 <b>내 글을 고치는 데 얼마나 도움이 됐는지</b> 1~5점으로 평가해 주세요. 평가는 <b>교수자만</b> 보며, 의견을 준 동료에게는 보이지 않습니다.</div>'}
+ ${RATE_MISSING?'':'<div class="notice i">🔒 집에 가서 동료의 의견마다 <b>내 글을 고치는 데 얼마나 도움이 됐는지</b> 1~5점으로 평가해 주세요. <b>서면 메모와 조 모임에서 말로 전한 내용</b>을 함께 떠올려 평가합니다. 평가는 <b>교수자만</b> 보며, 의견을 준 동료에게는 보이지 않습니다.</div>'}
+ ${len(S.meetNotes)?`<div class="card"><h3>🗣 조 모임에서 들은 말 (내 메모)</h3><div class="fbbox">${esc(S.meetNotes).replace(/\n/g,'<br>')}</div><p class="hint">고칠 것이 있으면 <a href="#" onclick="go(12);return false">조 모임</a>에서 고칠 수 있습니다. 반영할 내용은 10단계 수정개요에 모입니다.</p></div>`:''}
  <div class="tabs">
   <button class="${t==='memo'?'on':''}" onclick="UI.tab8='memo';render()">💬 요약문에 받은 메모</button>
   <button class="${t==='fb'?'on':''}" onclick="UI.tab8='fb';render()">🧾 받은 종합 피드백</button>
@@ -1038,7 +1073,7 @@ async function loadDR(){
 /* 동료 피드백 도움 정도 평가 — 평가한 본인과 교수자만 봄 */
 let RATINGS={},RATE_MISSING=false;
 const HELP=[[1,'전혀 도움 안 됨'],[2,'별로 도움 안 됨'],[3,'보통'],[4,'도움됨'],[5,'매우 도움됨']];
-const RKIND={memo:'요약문 메모',feedback:'종합 피드백',draft:'초고 상세 검토'};
+const RKIND={memo:'요약문 메모 · 말로 전한 의견',feedback:'종합 피드백',draft:'초고 상세 검토 · 원문 토의'};
 async function loadRatings(){
  const r=await db.from('peer_ratings').select('*').eq('rater',ME.id);
  if(r.error){RATE_MISSING=true;RATINGS={};return}
@@ -1166,15 +1201,16 @@ function applyItems(){
  S.ai.forEach((e,k)=>{if(!e.refusal)e.points.forEach((pt,j)=>{if(acc(pt.verdict))out.push({key:`a${k}_${j}`,src:e.ext?'AI 지적 · '+(e.tool||'외부 AI'):'질문 생성기',p:pt.p,tag:'AI',v:pt.verdict,text:pt.plan||pt.reason})})});
  selfQs().forEach(([id,qq])=>{const x=(S.selfchk||{})[id];if(x&&(x.r==='no'||x.r==='part'))out.push({key:'s'+id,src:'자가 점검 · '+cut(qq,30),p:null,tag:'자가 점검',v:x.r==='no'?'아니다':'부분적으로',text:x.n})});
  MYDR.received.filter(r=>r.summary&&r.summary.submitted).forEach(r=>DRA.forEach(([k,lab])=>{const x=r.resp&&r.resp[k];if(x&&acc(x.verdict))out.push({key:'d'+r.id+'_'+k,src:'초고 검토 · '+nameOf(r.reviewer),p:null,tag:lab,v:x.verdict,text:x.plan})}));
+ if(len(S.meetNotes))out.push({key:'m0',src:'조 모임에서 들은 말',p:null,tag:'조 모임',v:'',text:S.meetNotes});
  S.paras.forEach((p,i)=>{const R=MY.reader.filter(r=>r.p===i&&len(r.text));if(R.length&&Math.min(...R.map(r=>jacc(p.gist,r.text)))<0.18)out.push({key:'r'+i,src:'독자 요지 비교',p:i,tag:'다르게 읽힘',v:'',text:'독자가 이 단락의 요지를 의도와 다르게 읽음'})});
  return out;
 }
 function itemGroup(x){const k=x.key[0];
- if(k==='a')return 'ai';if(k==='s')return 'self';if(k==='r')return 'reader';
+ if(k==='m')return 'meet';if(k==='a')return 'ai';if(k==='s')return 'self';if(k==='r')return 'reader';
  if(k==='c'){const c=MY.comments.find(c=>'c'+c.id===x.key);if(c&&c.auto)return 'ai';if(c&&PEOPLE[c.author]&&PEOPLE[c.author].role==='teacher')return 'teacher'}
  if(k==='f'){const f=MY.feedback.find(f=>'f'+f.id===x.key);if(f&&PEOPLE[f.reviewer]&&PEOPLE[f.reviewer].role==='teacher')return 'teacher'}
  return 'peer'}
-const AGROUPS=[['peer','👥 동료 의견',true],['teacher','🧑‍🏫 교수자 의견',true],['ai','🤖 AI 조언',false],['self','🔍 자가 점검(역개요)',false],['reader','📖 독자 요지 비교',false]];
+const AGROUPS=[['peer','👥 동료 의견',true],['meet','🗣 조 모임에서 들은 말',true],['teacher','🧑‍🏫 교수자 의견',true],['ai','🤖 AI 조언',false],['self','🔍 자가 점검(역개요)',false],['reader','📖 독자 요지 비교',false]];
 function applyGroups(items){
  return AGROUPS.map(([g,t,op])=>{const L=items.filter(x=>itemGroup(x)===g);if(!L.length)return '';const d=L.filter(x=>S.applied[x.key]).length;
   const isOpen=UI['ag_'+g]!==undefined?UI['ag_'+g]:(op&&d<L.length);
@@ -1354,6 +1390,44 @@ async function endorseToggle(kind,target,reviewer){
  if(isEndorsed(kind,target))await db.from('endorsements').delete().eq('kind',kind).eq('target',String(target));
  else{const r=await db.from('endorsements').insert({teacher:ME.id,reviewer,kind,target:String(target)});if(r.error)return toast('저장 실패: '+r.error.message)}
  const en=await db.from('endorsements').select('*');TD.endorse=en.data||[];render()}
+/* ===== 조 모임 (3분 설명 · 말로 전하기 · 원문 토의) ===== */
+let MYC=[];const MEET_SEC=180;const TIMER={left:MEET_SEC,run:false,h:null};
+function meetOrder(){return GROUP?GROUP.filter(g=>g.student&&!g.absent):null}
+function tFmt(x){return Math.floor(x/60)+':'+String(x%60).padStart(2,'0')}
+function tPaint(){const e=$('#mtime');if(e){e.textContent=tFmt(TIMER.left);e.parentNode.classList.toggle('low',TIMER.left<=30);e.parentNode.classList.toggle('end',TIMER.left===0)}const b=$('#mtbtn');if(b)b.textContent=TIMER.run?'⏸ 멈춤':(TIMER.left===MEET_SEC?'▶ 3분 시작':'▶ 계속')}
+function tToggle(){if(TIMER.run){clearInterval(TIMER.h);TIMER.run=false}else{if(TIMER.left===0)TIMER.left=MEET_SEC;TIMER.run=true;TIMER.h=setInterval(()=>{TIMER.left=Math.max(0,TIMER.left-1);if(TIMER.left===0){clearInterval(TIMER.h);TIMER.run=false;try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch(e){}toast('⏰ 3분이 끝났습니다. 마무리해 주세요.')}tPaint()},1000)}tPaint()}
+function tReset(){clearInterval(TIMER.h);TIMER.run=false;TIMER.left=MEET_SEC;tPaint()}
+function meetGo(k){const o=meetOrder();if(!o||!o.length)return;UI.mi=(k+o.length)%o.length;tReset();render();window.scrollTo(0,0)}
+const MEET_Q=['원문에서 요지와 가장 어긋난 단락은 어디였나요? 글쓴이는 그 단락에서 원래 무엇을 말하려 했나요?','내가 ‘가장 먼저 고칠 것’으로 꼽은 문제에 글쓴이도 동의하나요? 다르게 본다면 왜인가요?','단락 순서나 연결을 바꾼다면 어떤 순서가 좋을지 함께 정해 보세요.','근거가 약한 단락에 어떤 자료나 예시를 더하면 좋을지 같이 찾아보세요.'];
+function stepMeet(){
+ const o=meetOrder();
+ const top=head(12,`<p>조별로 모여 <b>화살표 순서대로</b> 한 사람씩 발표합니다. 발표자는 <b>6단락 요약문</b>을 보며 <b>3분 안에</b> 자기 글을 설명합니다. 다른 조원은 7단계에서 남긴 <b>메모를 말로</b> 전하고, <b>지정 동료</b>는 원문을 읽은 사람으로서 <b>더 길게 토의</b>합니다.</p><p>각자 폰에서 ◀ ▶로 지금 발표자를 맞추고, 타이머는 한 사람(발표자 또는 진행자)이 켜면 됩니다. 내 차례에 <b>말로 새로 들은 의견</b>은 맨 아래 칸에 바로 적어 두세요. 9단계와 수정개요에서 함께 봅니다.</p>`,true);
+ if(!o||o.length<1)return top+`<div class="notice w">조 편성 정보가 없습니다. 교수자의 안내에 따라 조별로 모여 진행하고, 아래 칸에 모임에서 들은 말을 적어 두세요.</div>`+meetNotesCard()+nextBtn(12);
+ if(UI.mi===undefined){const me=o.findIndex(g=>g.student===ME.id);UI.mi=0;if(me<0)UI.mi=0}
+ const k=Math.min(UI.mi,o.length-1),cur=o[k],pid=cur.student,isMe=pid===ME.id;
+ const rv=o.length>1?o[(k-1+o.length)%o.length].student:null;
+ const proj=isMe?{data:S}:PEERS.find(p=>p.owner===pid),D=proj?proj.data:null;
+ const myMemos=proj&&!isMe?MYC.filter(c=>c.project===proj.id):[];
+ const myDR=MYDR.given.find(r=>r.author===pid),iAmRv=!isMe&&(rv===ME.id||!!myDR);
+ const rows=o.map((g,j)=>`<button class="mchip ${j===k?'on':''} ${g.student===ME.id?'me':''}" onclick="meetGo(${j})">${j+1}. ${esc(g.name)}${g.student===ME.id?' (나)':''}</button>`).join('<span class="parr">→</span>');
+ const summary=D?`<div class="thesis"><small>중심 주장</small>${esc(D.thesis||'(미입력)')}</div>${(D.paras||[]).map((p,i)=>`<div class="mgist"><span class="n">${i+1}</span>${p.gist?esc(p.gist):'<i class="hint">요지 미작성</i>'}</div>`).join('')}`:'<div class="notice w">이 조원은 아직 요약문을 공개하지 않았습니다. 발표를 들으며 진행하세요.</div>';
+ return top+`<div class="card meet"><div class="mhead"><b>${GROUP[0].grp}조 발표 순서</b><div class="mchips">${rows}<span class="parr">↩</span></div></div>
+  <div class="mtimer"><div class="mclock"><span id="mtime">${tFmt(TIMER.left)}</span></div><div class="row" style="gap:6px"><button class="btn p" id="mtbtn" onclick="tToggle()">${TIMER.run?'⏸ 멈춤':'▶ 3분 시작'}</button><button class="btn s" onclick="tReset()">↺ 처음부터</button></div>
+   <div class="row" style="gap:6px;margin-left:auto"><button class="btn s" onclick="meetGo(${k-1})">◀ 이전 발표자</button><button class="btn s p" onclick="meetGo(${k+1})">다음 발표자 ▶</button></div></div>
+  <h3 style="margin:14px 0 4px">지금 발표: ${esc(cur.name)}${isMe?' (나)':''}</h3>
+  <p class="hint" style="margin:0 0 10px">${rv?`이 사람의 지정 동료: <b>${esc(nameOf(rv))}</b>${rv===ME.id?' (나)':''}`:''}</p>
+  ${isMe?`<div class="notice i"><b>🎤 내 차례예요.</b> 아래 요약문을 보며 3분 안에 설명하세요. ① 중심 주장 → ② 단락 흐름 → ③ 가장 자신 없는 단락 순서로 말하면 좋습니다. 조원의 말을 들으며 새로 알게 된 것은 맨 아래 칸에 적으세요.</div>`
+   :iAmRv?`<div class="notice o"><b>🗣 나는 이 사람의 지정 동료예요.</b> 발표가 끝나면 원문을 읽은 사람으로서 더 길게 토의하세요.</div>`
+   :`<div class="notice i"><b>💬 내가 남긴 메모를 말로 전하세요.</b> ‘무엇이 · 왜 · 어떻게’ 순서로 30초 안에 말하면 됩니다.</div>`}
+  <div class="mgrid"><div><h4 class="sub">${isMe?'내':esc(cur.name)+'의'} 6단락 요약문</h4>${summary}</div>
+  <div>${isMe?`<h4 class="sub">조원에게 들을 것</h4><p class="hint">조원들은 7단계에서 남긴 메모를 말로 전하고, 지정 동료는 원문에 대해 토의합니다. 내가 받은 서면 메모는 9단계에서 다시 볼 수 있습니다.</p>`
+   :`<h4 class="sub">💬 내가 남긴 메모 (${myMemos.length})</h4>${myMemos.length?myMemos.map(c=>`<div class="smemo" style="border-left-color:${tagColor(c.tag)}"><span class="badge" style="background:${tagColor(c.tag)}1f;color:${tagColor(c.tag)}">${esc(c.tag)}</span> ${c.p>=0?`<b>${c.p+1}단락</b> `:''}${esc(c.body)}</div>`).join(''):'<p class="hint">이 조원에게 남긴 메모가 없습니다. 발표를 듣고 떠오른 질문 하나를 말해 주세요.</p>'}
+   ${iAmRv?`<h4 class="sub" style="margin-top:12px">🗣 원문 토의</h4>${myDR&&myDR.summary?`<div class="fbbox"><b>내가 꼽은 우선 과제</b><div>${esc(myDR.summary.first||'(미작성)')}</div></div>${['content','structure','expression'].filter(k2=>len(myDR.summary[k2])).map(k2=>`<div class="fbbox"><b>${({content:'내용',structure:'구성',expression:'표현'})[k2]} 수정 방향</b><div>${esc(myDR.summary[k2])}</div></div>`).join('')}`:'<p class="hint">8단계 상세 검토를 아직 작성하지 않았습니다. 원문을 읽은 기억을 바탕으로 토의하세요.</p>'}
+    <p class="hint" style="margin-top:8px"><b>토의 질문</b></p><ol class="mq">${MEET_Q.map(x=>`<li>${x}</li>`).join('')}</ol>`:''}`}</div></div></div>
+ `+meetNotesCard()+nextBtn(12);
+}
+function meetNotesCard(){return `<div class="card"><h3>📝 내 차례에 말로 새로 들은 의견</h3><p class="hint">서면 메모에 없던 의견을 <b>누가 · 무엇을</b> 말했는지 짧게 적으세요 (10자 이상). 9단계 ‘받은 의견에 답하기’와 10단계 수정개요에서 함께 봅니다.</p>
+ <textarea class="t" rows="4" maxlength="1000" placeholder="예: 김하늘 — 4단락이 중심 주장과 거리가 멀다고 함. 결론 앞으로 옮기자는 의견." oninput="S.meetNotes=this.value;save();renderNav()">${esc(S.meetNotes||'')}</textarea></div>`}
 /* ===== 조 편성 (화살표 순서 지정 동료) ===== */
 let GROUP=null,RTARGET=null;
 function rosterCompute(rows,uid){const me=rows.find(r=>r.student===uid);if(!me)return {group:null,target:null};
@@ -1371,7 +1445,7 @@ let ASSIGN=null,ENDORSE=new Set();
 async function loadAssign(){const r=await db.from('peer_assign').select('*').eq('reviewer',ME.id).maybeSingle();ASSIGN=r.error?null:r.data}
 async function loadEndorse(){const r=await db.from('endorsements').select('*');ENDORSE=new Set((r.error?[]:(r.data||[])).map(e=>e.kind+':'+e.target))}
 const endBadge=(k,t)=>ENDORSE.has(k+':'+t)?'<span class="endorse" title="교수자가 좋은 피드백으로 추천했습니다">👍 교수자 추천</span>':'';
-const PRESETS=[['요약하기',[1,2]],['AI 피드백',[5,6]],['동료 피드백',[7,8]],['받은 의견 답하기',[9]],['자가 점검(역개요)',[3,4]],['수정개요',[10]],['성찰·제출',[11]]];
+const PRESETS=[['요약하기',[1,2]],['AI 피드백',[5,6]],['동료 피드백',[7,8]],['조 모임',[12]],['집에서: 받은 의견 답하기·평가',[9]],['자가 점검(역개요)',[3,4]],['수정개요',[10]],['성찰·제출',[11]]];
 function planPage(){
  const all=CLASSES.filter(c=>c.code);if(!UI.pclass||!all.some(c=>c.code===UI.pclass))UI.pclass=(all[0]||{}).code;const cs=all.filter(c=>c.code===UI.pclass);
  return heroT('오늘 활동 · 조 편성','분반을 골라 오늘 수업에서 할 단계를 순서대로 정하고, 조 편성과 8단계 지정 동료를 확인합니다.')+
@@ -1380,7 +1454,7 @@ function planPage(){
  cs.map(c=>{const ed=UI.planEdit&&UI.planEdit[c.code],cur=PLANS[c.code]||{steps:[],note:''},st=ed?ed.steps:cur.steps,note=ed?ed.note:cur.note;
   return `<div class="card"><h3>${esc(c.name)} <span class="hint">${esc(c.code)}</span></h3>
   <p class="hint">학생 화면 맨 위에 ‘오늘 할 일’로 보이고, 로그인하면 그중 아직 안 한 첫 단계로 바로 이동합니다. 다른 단계는 흐리게 표시됩니다(들어갈 수는 있음).</p>
-  <div class="pchips" style="margin:8px 0 12px">${st.length?st.map((i,k)=>`${k?'<span class="parr">→</span>':''}<span class="pchip cur"><i>${i}</i>${JLAB[i]} <button class="xbtn" onclick="planDel('${c.code}',${k})" title="빼기">✕</button></span>`).join(''):'<span class="hint">지정 안 함 (학생은 모든 단계를 순서대로 봄)</span>'}</div>
+  <div class="pchips" style="margin:8px 0 12px">${st.length?st.map((i,k)=>`${k?'<span class="parr">→</span>':''}<span class="pchip cur"><i>${sym(i)}</i>${JLAB[i]} <button class="xbtn" onclick="planDel('${c.code}',${k})" title="빼기">✕</button></span>`).join(''):'<span class="hint">지정 안 함 (학생은 모든 단계를 순서대로 봄)</span>'}</div>
   <div class="row" style="gap:6px;flex-wrap:wrap">${PRESETS.map(([t,ids],k)=>`<button class="btn s" onclick="planAdd('${c.code}',${k})">＋ ${t} (${ids.join('·')})</button>`).join('')}</div>
   <label class="f">한 줄 안내 (선택)</label><input class="t" maxlength="80" value="${esc(note)}" placeholder="예: 10분 안에 1·2단계, AI 피드백 마친 사람부터 동료 피드백" oninput="planNote('${c.code}',this.value)">
   <div class="row" style="margin-top:10px"><button class="btn p" onclick="planSave('${c.code}')">저장</button><button class="btn" onclick="planClear('${c.code}')">비우기</button>${ed?'<span class="hint">저장하지 않은 변경이 있습니다.</span>':''}</div></div>
@@ -1403,7 +1477,7 @@ function studentRows(){
   const X=pr?{comments:TD.comments.filter(c=>c.project===pr.id),feedback:TD.feedback.filter(f=>f.project===pr.id)}:{comments:[],feedback:[]};
   const rev=TD.feedback.filter(f=>f.reviewer===st.id&&(!pr||f.project!==pr.id)).length+TD.comments.filter(c=>c.author===st.id&&(!pr||c.project!==pr.id)).length;
   const DRx={given:(TD.dr||[]).filter(r=>r.reviewer===st.id),received:(TD.dr||[]).filter(r=>r.author===st.id)};
-  const f=D?doneFlags(D,X,rev,DRx):Array(12).fill(false);const nx=f.findIndex((v,i)=>i>0&&!v);
+  const f=D?doneFlags(D,X,rev,DRx):Array(13).fill(false);const nx=ORDER.slice(1).find(i=>!f[i])??-1;
   const pts=D?D.ai.filter(e=>!e.refusal).flatMap(e=>e.points):[],need=X.comments.filter(c=>c.tag!=='잘된 점');
   const pl=PLANS[st.class_code]||{steps:[]},gp=D?D.paras.filter(p=>gistState(p).ok).length:0,gn=D?D.paras.length:0;
   const drStarted=(TD.dr||[]).some(r=>r.reviewer===st.id),asg=(TD.assign||[]).find(a=>a.reviewer===st.id);
@@ -1411,7 +1485,11 @@ function studentRows(){
   if(D&&gn&&!(pr&&pr.shared))flags.push('share');const rt=TD.roster&&TD.roster.some(x=>x.student===st.id)?rosterCompute(TD.roster,st.id).target:null;if(!drStarted&&!asg&&!rt)flags.push('noreview');
   if(!(TD.info[st.id]))flags.push('info');
   if((TD.roster||[]).some(x=>x.class_code===st.class_code)&&!(TD.roster||[]).some(x=>x.student===st.id))flags.push('roster');
-  return {st,pr,D,f,flags,plan:pl.steps.length?`${pl.steps.filter(i=>f[i]).length}/${pl.steps.length}`:'',pct:pctOf(f),cur:nx<0?'완료':nx+'. '+STEPS[nx].t,gist:D?`${D.paras.filter(p=>gistState(p).ok).length}/${D.paras.length}`:'-',ai:`${pts.filter(p=>p.verdict).length}/${pts.length}`,
+  if(pl.steps.includes(12)&&D&&!f[12])flags.push('meet');
+  if((pl.steps.includes(9)||pl.steps.includes(12))&&pr&&!TD.rtMissing){const isStu=id=>PEOPLE[id]&&PEOPLE[id].role==='student'&&id!==st.id;
+   const T=new Set([...X.comments.filter(c=>!c.auto&&isStu(c.author)).map(c=>'memo:'+c.author),...X.feedback.filter(x=>isStu(x.reviewer)).map(x=>'feedback:'+x.id),...DRx.received.filter(r=>r.summary&&r.summary.submitted&&isStu(r.reviewer)).map(r=>'draft:'+r.id)]);
+   const done=new Set(TD.rt.filter(r=>r.rater===st.id).map(r=>r.kind+':'+r.target));if(T.size&&[...T].some(t=>!done.has(t)))flags.push('rate')}
+  return {st,pr,D,f,flags,plan:pl.steps.length?`${pl.steps.filter(i=>f[i]).length}/${pl.steps.length}`:'',pct:pctOf(f),cur:nx<0?'완료':(nx===12?'조 모임':nx+'. '+STEPS[nx].t),gist:D?`${D.paras.filter(p=>gistState(p).ok).length}/${D.paras.length}`:'-',ai:`${pts.filter(p=>p.verdict).length}/${pts.length}`,
    resp:`${need.filter(c=>respOK(c.resp)).length+X.feedback.filter(x=>respOK(x.resp)).length}/${need.length+X.feedback.length}`,rev,drg:DRx.given.filter(r=>r.summary&&r.summary.submitted).length,drr:DRx.received.filter(r=>r.summary&&r.summary.submitted).length,status:pr?pr.status:'시작 전',shared:pr&&pr.shared,upd:pr?fmt(pr.updated_at):'',
    dept:(TD.info[st.id]||{}).dept||'',sno:(TD.info[st.id]||{}).student_no||'',...helpStat(st.id)};
  });
@@ -1432,7 +1510,7 @@ function teacherRates(uid){
  <div class="card"><h3>이 학생의 피드백이 받은 평가</h3>${tb(got,'평가한 학생')}</div>
  <div class="card"><h3>이 학생이 동료 피드백에 준 평가</h3>${tb(gave,'평가받은 동료')}</div>`;
 }
-const NEED=[['gist','✏️ 요지 미완성'],['share','🔒 요약문 미공개 (동료가 메모 못 함)'],['noreview','👥 8단계 검토 대상 없음 (배정·선택 안 함)'],['nobody','📄 본문 미입력'],['info','🪪 학과·학번 미입력'],['roster','🧩 조 명단에 연결 안 됨 (오늘 활동 메뉴에서 연결)']];
+const NEED=[['gist','✏️ 요지 미완성'],['share','🔒 요약문 미공개 (동료가 메모 못 함)'],['noreview','👥 8단계 검토 대상 없음 (배정·선택 안 함)'],['nobody','📄 본문 미입력'],['info','🪪 학과·학번 미입력'],['roster','🧩 조 명단에 연결 안 됨 (오늘 활동 메뉴에서 연결)'],['meet','🗣 조 모임 메모 미작성'],['rate','⭐ 동료 피드백 도움 평가 미완료 (집에서)']];
 function needPanel(rows){
  const groups=NEED.map(([k,t])=>[t,rows.filter(r=>r.flags.includes(k))]).filter(([,L])=>L.length);
  if(!rows.length)return '';
@@ -1502,6 +1580,7 @@ ${len(D.roAI)?`<p><b>AI 역개요 점검에서 확인한 것:</b> ${esc(D.roAI)}
  <h2>6. 종합 피드백과 답변</h2>${fb||'<p class="c">없음</p>'}
  ${R.length?`<h2>7. 독자 요지 비교</h2><table><tr><th>단락</th><th>작성자 요지</th>${R.map(r=>`<th>${esc(nameOf(r))}</th>`).join('')}</tr>${D.paras.map((p,i)=>`<tr><td>${i+1}</td><td>${esc(p.gist)}</td>${R.map(r=>`<td>${esc(rd(r,i))}</td>`).join('')}</tr>`).join('')}</table>`:''}
  <h2>8. 지정 동료의 초고 상세 검토</h2>${DRR.length?DRR.map(drDoc).join(''):'<p class="c">없음</p>'}
+ ${len(D.meetNotes)?`<h2>조 모임에서 들은 말</h2><p>${esc(D.meetNotes).replace(/\n/g,'<br>')}</p>`:''}
  <h2>9. 수정개요</h2>${revTable(D)}${len(D.revAI)?`<p><b>AI 수정개요 점검을 보고 고친 것:</b> ${esc(D.revAI)}</p>`:''}
  <h2>10. 학습 성찰</h2>${REFQ.map((qq,i)=>`<p class="c">${i+1}. ${qq}</p><p>${esc(D.reflect[i])}</p>`).join('')}`;
 }
@@ -1527,7 +1606,7 @@ function dlRev(){saveDocx(`수정개요_${S.author||'작성자'}`,revHTML())}
 function dlTxt(){dl(`${S.title||'본문'}.txt`,S.title+'\n'+S.author+'\n\n'+S.paras.map(p=>p.text).join('\n\n'),'text/plain;charset=utf-8')}
 
 /* ================= 렌더 ================= */
-const VIEWS=[step0,step1,step2,step3,step4,step5,step6,step7,stepDraft,stepRecv,stepRev,stepRef];
+const VIEWS=[step0,step1,step2,step3,step4,step5,step6,step7,stepDraft,stepRecv,stepRev,stepRef,stepMeet];
 function render(){
  if(!ME)return;
  const hd=document.querySelector('header');if(hd)document.documentElement.style.setProperty('--hh',hd.offsetHeight+'px');
