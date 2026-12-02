@@ -13,7 +13,7 @@ const STEPS=[
  {t:'AI에게 조언 구하기',s:'각자 AI에 묻고 내 말로 요약',g:'Ⅱ. AI 활용',goal:'각자 쓰는 AI에 중심 주장과 요지만으로 질문하고, AI의 답을 자기 말로 요약해 적는다.'},
  {t:'AI 조언 검토',s:'수용 · 부분 수용 · 거부',g:'Ⅱ. AI 활용',goal:'AI의 지적을 원문과 대조해 수용·부분 수용·거부로 판단하고, 그 근거와 반영 방법을 쓴다.'},
  {t:'동료 요약문에 메모하기',s:'내가 검토하기 · 홈페이지 요약문 · 간단 메모',g:'Ⅲ. 동료와 주고받기',give:true,goal:'홈페이지에 공개된 동료의 요약문(중심 주장과 단락 요지)을 읽고, 단락마다 짧은 메모를 남긴다.'},
- {t:'지정 동료 초고 상세 검토',s:'내가 검토하기 · LMS 원고 전체 · 내용·구성·표현 메모',g:'Ⅲ. 동료와 주고받기',give:true,goal:'LMS 토론 게시판에 올라온 지정 동료 1명의 초고 전체를 자세히 읽고, 내용·구성·표현·인용 영역으로 나누어 점검하고 메모하며 수정 방향을 제안한다.'},
+ {t:'지정 동료 초고 상세 검토',s:'내가 검토하기 · 원고 전체(홈페이지에서 바로) · 내용·구성·표현 메모',g:'Ⅲ. 동료와 주고받기',give:true,goal:'홈페이지에서 바로(또는 LMS 토론 게시판에서) 지정 동료 1명의 초고 전체를 자세히 읽고, 내용·구성·표현·인용 영역으로 나누어 점검하고 메모하며 수정 방향을 제안한다.'},
  {t:'받은 의견에 답하기',s:'내가 검토받기 · 이해·판단·반영 계획',g:'Ⅲ. 동료와 주고받기',recv:true,goal:'동료와 교수자에게 받은 메모·종합 피드백·초고 검토마다 어떻게 이해했는지, 수용 여부와 이유, 어떻게 반영할지 답한다.'},
  {t:'수정개요 작성',s:'단락 이동·통합·추가·삭제',g:'Ⅳ. 고쳐 쓰기 설계',goal:'자기 점검·AI 조언·동료 피드백을 종합해, 수정 후 단락 배열과 요지로 새 글의 설계도를 만든다.'},
  {t:'학습 성찰과 제출',s:'판단 이유 정리',g:'Ⅳ. 고쳐 쓰기 설계',goal:'무엇을 왜 그렇게 고치기로 했는지 설명하고 학습 기록을 제출한다.'},
@@ -356,11 +356,11 @@ function renderNav(){
 }
 function toolsHTML(){
  if(ME.role==='teacher')return !LIVE?`<div class="toolsrow"><span class="hint">체험 데이터</span><button class="btn s" onclick="demoReset('draft')">↺ 작성 중으로</button><button class="btn s" onclick="demoReset('full')">📘 완성본으로</button></div>`:'';
- return `<div class="toolsrow"><button class="btn s" onclick="go(0)">ⓘ 학습 안내</button><button class="btn s" onclick="viewPortfolio()">📄 학습 기록 보기·PDF</button><button class="btn s" onclick="dlPortfolio()">⬇ 학습 기록 Word(.docx)</button>${!LIVE?`<span class="hint" style="margin-left:6px">체험 데이터</span><button class="btn s" onclick="demoReset('draft')">↺ 작성 중으로</button><button class="btn s" onclick="demoReset('full')">📘 모든 단계 완성본</button>`:''}</div>`;
+ return `<div class="toolsrow"><button class="btn s p" onclick="openShelf()">📄 동료 초고 읽기</button><button class="btn s" onclick="go(0)">ⓘ 학습 안내</button><button class="btn s" onclick="viewPortfolio()">📄 학습 기록 보기·PDF</button><button class="btn s" onclick="dlPortfolio()">⬇ 학습 기록 Word(.docx)</button>${!LIVE?`<span class="hint" style="margin-left:6px">체험 데이터</span><button class="btn s" onclick="demoReset('draft')">↺ 작성 중으로</button><button class="btn s" onclick="demoReset('full')">📘 모든 단계 완성본</button>`:''}</div>`;
 }
 async function go(n){
  if(locked(n))toast(n===5?'AI 단계는 중심 주장·모든 단락의 요지·논증 요소를 완성해야 열립니다.':'먼저 5단계에서 AI에게 질문하세요.');
- S.step=n;UI.sel=null;UI.pending=null;UI.flowOpen=false;$('#selbtn').style.display='none';save();
+ S.step=n;UI.sel=null;UI.pending=null;UI.flowOpen=false;UI.shelf=false;$('#selbtn').style.display='none';save();
  if(n===7){VIEW=null;PEERS=await q(db.from('projects').select('*').eq('shared',true).neq('owner',ME.id).order('updated_at',{ascending:false}));PEERS=PEERS.filter(p=>p.class_code===ME.class_code)}
  if(n>=8&&n<=12){MY=await loadCtx(MYP.id);await loadDR()}
  if(n===12){PEERS=await q(db.from('projects').select('*').eq('shared',true).neq('owner',ME.id));PEERS=PEERS.filter(p=>p.class_code===ME.class_code);MYC=await q(db.from('comments').select('*').eq('author',ME.id));await loadRoster()}
@@ -957,11 +957,11 @@ function step7(){
  if(!VIEW){
   const mates=GROUP?GROUP.map(g=>g.student).filter(Boolean):null,mine=mates?PEERS.filter(p=>mates.includes(p.owner)):PEERS,L=(mates&&!UI.peerAll)?mine:PEERS;
   const notYet=GROUP?GROUP.filter(g=>g.student!==ME.id&&!(g.student&&PEERS.some(p=>p.owner===g.student))):[];
-  return top+(GROUP?`<div class="tabs" style="margin-bottom:10px"><button class="${!UI.peerAll?'on':''}" onclick="UI.peerAll=false;render()">👥 우리 조 (${GROUP[0].grp}조)</button><button class="${UI.peerAll?'on':''}" onclick="UI.peerAll=true;render()">분반 전체</button></div>
+  return top+`<div class="where"><span>📄</span><div><b>동료의 초고 전문은 어디서 보나요?</b><br>아래 요약문 카드의 <b>‘📄 초고 전문’</b>, 또는 화면 아래 <b>‘📄 동료 초고 읽기’</b> 버튼에서 바로 읽을 수 있습니다. LMS 토론 게시판에서 읽어도 됩니다.</div><button class="btn s p" onclick="openShelf()">초고 목록 열기</button></div>`+(GROUP?`<div class="tabs" style="margin-bottom:10px"><button class="${!UI.peerAll?'on':''}" onclick="UI.peerAll=false;render()">👥 우리 조 (${GROUP[0].grp}조)</button><button class="${UI.peerAll?'on':''}" onclick="UI.peerAll=true;render()">분반 전체</button></div>
   ${!UI.peerAll&&notYet.length?`<p class="hint">아직 요약문을 공개하지 않은 조원: ${notYet.map(g=>esc(g.name)+(g.absent?'(결석)':'')).join(', ')}</p>`:''}`:'')+`<h3>메모할 수 있는 동료의 요약문 (${L.length})</h3>
   ${L.length?L.map(p=>`<div class="peercard"><div class="row" style="justify-content:space-between"><span class="hint">${esc(nameOf(p.owner))}</span>${MYREV.cm.has(p.id)?'<span class="lv h">메모 남김</span>':''}</div>
    <h3>${esc(p.data.title||'제목 없음')}</h3><p class="hint" style="margin:4px 0 10px">중심 주장: ${esc(p.data.thesis||'(미입력)')}</p>
-   <button class="btn p" onclick="openPeer('${p.id}')">요약문 보고 메모하기</button></div>`).join(''):'<div class="notice w">아직 공개된 동료의 요약문이 없습니다. 동료가 공개하면 이곳에 나타납니다.</div>'}`+nextBtn(7);
+   <div class="row" style="gap:6px"><button class="btn p" onclick="openPeer('${p.id}')">요약문 보고 메모하기</button>${draftsOf(p.owner).length?`<button class="btn s" onclick="UI.shelfOpen='${p.owner}';openShelf()">📄 초고 전문 읽기</button>`:''}</div></div>`).join(''):'<div class="notice w">아직 공개된 동료의 요약문이 없습니다. 동료가 공개하면 이곳에 나타납니다.</div>'}`+nextBtn(7);
  }
  return top+`<button class="back" onclick="VIEW=null;CUR=null;render()">← 동료 요약문 목록</button>`+sumReview(VIEW)+draftPanel(VIEW.project.owner,false)+nextBtn(7);
 }
@@ -1120,8 +1120,8 @@ async function loadCounts(){
  else{const d=await q(db.from('draft_reviews').select('*'));d.forEach(x=>DRCOUNT[x.author]=(DRCOUNT[x.author]||0)+1)}
 }
 function stepDraft(){
- return head(8,`<p>LMS 토론 게시판에 올라온 <b>지정 동료 1명</b>의 <b>초고 전체</b>를 자세히 읽고 검토합니다. 7단계가 요약문에 짧게 메모하는 활동이었다면, 이 단계는 글 전체를 한 편의 보고서로 놓고 <b>내용·구성·표현·인용</b> 영역별로 꼼꼼히 봅니다.</p><p>영역마다 ① 점검 질문에 답하고 ② 위치를 밝혀 <b>메모</b>를 남긴 뒤(내용·구성·표현은 각 1개 이상) ③ 그 영역의 <b>수정 방향</b>을 씁니다.</p>
- <p><b>초고는 LMS 토론 게시판 댓글</b>에서 확인합니다. 이 홈페이지에는 원고를 올리지 않습니다. 반드시 끝까지 읽은 뒤 작성하세요.</p>
+ return head(8,`<p><b>지정 동료 1명</b>의 <b>초고 전체</b>를 자세히 읽고 검토합니다. 7단계가 요약문에 짧게 메모하는 활동이었다면, 이 단계는 글 전체를 한 편의 보고서로 놓고 <b>내용·구성·표현·인용</b> 영역별로 꼼꼼히 봅니다.</p><p>영역마다 ① 점검 질문에 답하고 ② 위치를 밝혀 <b>메모</b>를 남긴 뒤(내용·구성·표현은 각 1개 이상) ③ 그 영역의 <b>수정 방향</b>을 씁니다.</p>
+ <p><b>초고는 이 화면에서 바로 열립니다</b> (아래 ‘📄 초고 전문’). LMS 토론 게시판에서 읽어도 됩니다. 반드시 끝까지 읽은 뒤 작성하세요.</p>
  <p>고칠 문장을 대신 써 주지 말고, <b>어디에서 무엇이 왜 문제인지</b> 짚은 뒤 고칠 <b>방향</b>을 제안하세요. <b>내가 받은 초고 검토는 9단계 ‘받은 의견에 답하기’</b>에서 봅니다.</p>`,true)+`
  ${DR_MISSING?'<div class="notice w">초고 동료 검토 기능을 쓰려면 서버 설정을 한 번 더 해야 합니다. 교수자에게 알려 주세요.</div>':drGive()}`+nextBtn(8);
 }
@@ -1134,9 +1134,9 @@ function drGive(){
   if(asg&&!UI.pickOther)return `<div class="card"><h3>📌 ${ASSIGN?'교수자가 배정한 검토 대상':`내 검토 대상 · ${GROUP?GROUP[0].grp+'조 ':''}화살표 다음 사람`}</h3><p style="font-size:18px;margin:6px 0 10px"><b>${esc(asg.name)}</b></p>
    ${!ASSIGN&&GROUP?`<p class="hint">조 순서: ${GROUP.map(g=>g.student===ME.id?`<b>${esc(g.name)}(나)</b>`:g.student===asg.id?`<b style="color:var(--accent)">${esc(g.name)}</b>`:esc(g.name)+(g.absent||!g.student?'(빠짐)':'')).join(' → ')} → 처음으로<br>다음 사람이 결석이면 그다음 사람의 글을 검토합니다.</p>`:''}
    <p class="hint">${draftsOf(asg.id).length?`시작하면 아래에 ${esc(asg.name)}의 <b>초고 전문</b>이 열립니다. 끝까지 읽고 검토하세요.`:`${esc(asg.name)}의 초고가 아직 홈페이지에 없습니다. LMS 토론 게시판에서 열어 두고 시작하세요.`}</p>
-   <div class="row" style="margin-top:10px"><button class="btn p" onclick="startDR('${asg.id}')">${esc(asg.name)}의 초고 검토 시작</button><button class="btn s" onclick="UI.pickOther=true;render()">다른 동료 고르기</button></div></div>`;
+   <div class="row" style="margin-top:10px"><button class="btn p" onclick="startDR('${asg.id}')">${esc(asg.name)}의 초고 검토 시작</button><button class="btn s" onclick="UI.pickOther=true;render()">다른 동료 고르기</button></div></div>${draftPanel(asg.id,false)}`;
   return `<div class="card"><h3>검토할 동료 고르기</h3>
-  <p class="hint">LMS 토론 게시판에서 초고를 읽을 동료 <b>1명</b>을 고르세요. 교수자가 짝을 정해 주었다면 그 동료를 고릅니다. 아직 검토를 받지 못한 동료(<b>0명</b>)를 먼저 골라 주세요.</p>
+  <p class="hint">초고 전체를 읽고 검토할 동료 <b>1명</b>을 고르세요. 교수자가 짝을 정해 주었다면 그 동료를 고릅니다. 아직 검토를 받지 못한 동료(<b>0명</b>)를 먼저 골라 주세요.</p>
   ${mates.length?`<select class="t" id="dr_pick"><option value="">동료 선택</option>${mates.map(p=>`<option value="${p.id}">${esc(p.name)} · 받은 검토 ${DRCOUNT[p.id]||0}명</option>`).join('')}</select>
   <div class="row" style="margin-top:10px"><button class="btn p" onclick="startDR()">이 동료의 초고 검토 시작</button></div>`:'<div class="notice w">같은 분반에 가입한 다른 학생이 아직 없습니다.</div>'}</div>`;
  }
@@ -1144,7 +1144,7 @@ function drGive(){
  const qHTML=([id,qq])=>{const x=a[id]||{};return `<div class="pt" style="background:#fff"><div style="font-weight:600;font-size:14px">${qq}</div>
   <div class="judge">${RATE.map(([v,l])=>`<label><input type="radio" name="dr_${id}" ${x.r===v?'checked':''} onchange="setDrAns('${id}','r','${v}')"> ${l}</label>`).join('')}</div>
   ${x.r==='fix'?`<textarea class="t" rows="2" placeholder="어느 단락·문장에서 무엇이 문제인가? (10자 이상)" oninput="setDrAns('${id}','n',this.value)" ${NP}>${esc(x.n||'')}</textarea>`:''}</div>`};
- return `${targetId()&&targetId()!==mine.author&&PEOPLE[targetId()]?`<div class="notice w">${ASSIGN?'교수자가 배정한':'조 순서상'} 검토 대상은 <b>${esc(nameOf(targetId()))}</b>입니다. 지금은 ${esc(nameOf(mine.author))}를 검토하고 있습니다. 바꾸려면 ‘대상 바꾸기’를 누르세요.</div>`:''}${endBadge('draft',mine.id)}<div class="toggle" style="justify-content:space-between"><span><b>검토 대상: ${esc(nameOf(mine.author))}</b><br><span class="hint">LMS 토론 게시판에서 ${esc(nameOf(mine.author))}의 초고 전체를 열어 두고, 끝까지 읽은 뒤 작성하세요.</span></span><span>${sub?'<span class="lv h">제출함</span>':''} <button class="btn s" onclick="resetDR()">대상 바꾸기</button></span></div>
+ return `${targetId()&&targetId()!==mine.author&&PEOPLE[targetId()]?`<div class="notice w">${ASSIGN?'교수자가 배정한':'조 순서상'} 검토 대상은 <b>${esc(nameOf(targetId()))}</b>입니다. 지금은 ${esc(nameOf(mine.author))}를 검토하고 있습니다. 바꾸려면 ‘대상 바꾸기’를 누르세요.</div>`:''}${endBadge('draft',mine.id)}<div class="toggle" style="justify-content:space-between"><span><b>검토 대상: ${esc(nameOf(mine.author))}</b><br><span class="hint">아래 <b>📄 초고 전문</b>에서 바로 읽거나 LMS에서 열어 두고, 끝까지 읽은 뒤 작성하세요.</span></span><span>${sub?'<span class="lv h">제출함</span>':''} <button class="btn s" onclick="resetDR()">대상 바꾸기</button></span></div>
  <div class="stats"><div class="stat"><b>${done}/${qs.length}</b>점검 질문</div><div class="stat"><b>${mc}</b>상세 메모</div>${AREAS.filter(x=>x.memo).map(x=>`<div class="stat"><b>${drMemos(mine,x.k).length}</b>${x.t} 메모</div>`).join('')}<span class="hint">입력하면 자동 저장됩니다</span></div>
  ${draftPanel(mine.author,true)}
  ${AREAS.map((ar,ai)=>{const aq=ar.qs.filter(([id])=>a[id]&&a[id].r).length,am=drMemos(mine,ar.k).length,ad=len(sm[ar.k])>=15,aok=aq===ar.qs.length&&(!ar.memo||am>0)&&ad;
@@ -1185,7 +1185,7 @@ function drAreaHTML(r,ar){const a=r.answers||{},s=r.summary||{},fx=ar.qs.filter(
   <div style="margin:8px 0 4px"><b style="font-size:13px">수정 방향 제안</b><br>${esc(s[ar.k])}</div>`}
 function drGet(){
  const recv=MYDR.received.filter(r=>r.summary&&r.summary.submitted);
- if(!recv.length)return `<div class="notice w">아직 제출된 상세 검토가 없습니다. 지정 동료가 8단계에서 내 초고 검토를 제출하면 이곳에 나타납니다. LMS 토론 게시판에 초고를 올렸는지 확인하세요.</div>`;
+ if(!recv.length)return `<div class="notice w">아직 제출된 상세 검토가 없습니다. 지정 동료가 8단계에서 내 초고 검토를 제출하면 이곳에 나타납니다.</div>`;
  const respUI=(r,k)=>{const x=(r.resp&&r.resp[k])||{};return `${radios(`dr${r.id}${k}`,x.verdict,`(v=>setDrResp('${r.id}','${k}','verdict',v))`,VERD_PEER)}
    <textarea class="t" rows="2" placeholder="이해한 내용 · 판단 이유 · 반영 계획 (보류라면 이유나 다른 의견)" oninput="setDrResp('${r.id}','${k}','plan',this.value)" ${NP}>${esc(x.plan||'')}</textarea>`};
  return recv.map(r=>{const s=r.summary,[l,lab]=level(jacc(S.thesis,s.thesis));return `<div class="card">${endBadge('draft',r.id)}${drSummaryHTML(r)}
@@ -1306,6 +1306,19 @@ function draftPanel(uid,open){
 function fmtDraft(t){let n=0;return String(t).split(/\n+/).filter(x=>x.trim()).map(x=>x.trim()==='[각주]'?'<h4 style="margin:14px 0 4px">각주</h4>':`<p><span class="dpn">${++n}</span>${esc(x)}</p>`).join('')}
 async function showDraft(uid){const el=$('#db_'+uid);if(!el)return;const id=el.dataset.id;const t=await draftBody(id);const el2=$('#db_'+uid);if(el2&&el2.dataset.id===id)el2.innerHTML=fmtDraft(t)}
 function afterDraftRender(){document.querySelectorAll('details.dpanel[open] .dbody').forEach(el=>{const uid=el.id.slice(3);if(DBODY[el.dataset.id]===undefined)showDraft(uid)})}
+/* 학생: 동료 초고 읽기 (어디서 읽는지 한눈에) */
+function shelfList(){const mates=GROUP?GROUP.filter(g=>g.student&&g.student!==ME.id).map(g=>g.student):[];
+ const cls=Object.values(PEOPLE).filter(p=>p.role==='student'&&p.class_code===ME.class_code&&p.id!==ME.id).map(p=>p.id);
+ const ids=UI.shelfAll||!mates.length?[...mates,...cls.filter(x=>!mates.includes(x)).sort((a,b)=>nameOf(a).localeCompare(nameOf(b)))]:mates;
+ const tgt=targetId();
+ return `${mates.length?`<div class="tabs" style="margin:6px 0 10px"><button class="${!UI.shelfAll?'on':''}" onclick="UI.shelfAll=false;render()">👥 우리 조 (${GROUP[0].grp}조)</button><button class="${UI.shelfAll?'on':''}" onclick="UI.shelfAll=true;render()">분반 전체</button></div>`:''}
+ <div class="shelf">${ids.map(id=>{const L=draftsOf(id),open=UI.shelfOpen===id;return `<div class="sbook ${L.length?'':'none'} ${open?'open':''} ${id===tgt?'tgt':''}">
+  <div class="sb-ic">${L.length?'📖':'📭'}</div><div class="sb-t"><b>${esc(nameOf(id))}</b>${id===tgt?' <span class="pill">📌 내 검토 대상</span>':''}<div class="hint">${L.length?`${fmt(L[0].created_at)} · ${(L[0].chars||0).toLocaleString()}자${L.length>1?` · 버전 ${L.length}개`:''}`:'아직 홈페이지에 없음 (LMS에서 읽기)'}</div></div>
+  ${L.length?`<button class="btn s ${open?'':'p'}" onclick="UI.shelfOpen=${open?'null':`'${id}'`};render()">${open?'접기':'📄 읽기'}</button>`:''}</div>${open?draftPanel(id,true):''}`}).join('')}</div>`}
+function shelfCard(title){if(DRAFTS_MISSING)return '';return `<div class="card shelfcard"><h3>${title||'📄 동료 초고 읽기'}</h3><p class="hint">LMS 토론 게시판에 가지 않아도 <b>여기서 바로</b> 초고 전문을 읽을 수 있습니다. LMS에서 읽어도 됩니다. 최근에 올린 버전이 먼저 열립니다.</p>${shelfList()}</div>`}
+async function openShelf(){UI.shelf=true;await loadDrafts(ME.class_code);render();window.scrollTo(0,0)}
+function shelfPage(){return `<button class="back" onclick="UI.shelf=false;render()">← ${sn(S.step)}로 돌아가기</button>`+heroT2('📄 동료 초고 읽기','같은 분반 동료의 초고 전문을 홈페이지에서 바로 읽습니다. 7단계 메모, 8단계 상세 검토, 조 모임 토의 때 열어 보세요.')+shelfCard('조원·분반 초고 목록')}
+function heroT2(t,lead){return `<section class="hero"><div class="htext"><span class="hstep">어디서든 열기</span><h2>${t}</h2><p class="lead">${lead}</p></div><div class="hart">${ART.hero(8)}</div></section>`}
 /* 교수자: 초고 올리기 */
 function draftNames(code){const ro=(TD.roster||[]).filter(r=>r.class_code===code).sort((a,b)=>a.grp-b.grp||a.ord-b.ord);
  if(ro.length)return ro.map(r=>({name:r.name,student:r.student,grp:r.grp}));
@@ -1372,7 +1385,7 @@ function assignCard(c){
  const cur=Object.fromEntries(TD.assign.filter(a=>a.class_code===c.code).map(a=>[a.reviewer,a.author])),ed=UI.asEdit&&UI.asEdit[c.code],m=ed||cur;
  const got={};Object.values(m).forEach(a=>{if(a)got[a]=(got[a]||0)+1});const none=sts.filter(x=>!got[x.id]);
  return `<div class="card"><h3>${esc(c.name)} · 8단계 짝 배정</h3>
- <p class="hint">검토자마다 LMS에서 초고를 읽을 동료 1명을 정합니다. 배정하면 학생의 8단계에 ‘교수자가 배정한 검토 대상’으로 먼저 보입니다. ‘자동 배정’은 무작위로 한 줄로 세워 다음 사람을 검토하게 하므로 모두 1명씩 검토하고 1명씩 받습니다.</p>
+ <p class="hint">검토자마다 초고 전체를 읽을 동료 1명을 정합니다. 배정하면 학생의 8단계에 ‘교수자가 배정한 검토 대상’으로 먼저 보입니다. ‘자동 배정’은 무작위로 한 줄로 세워 다음 사람을 검토하게 하므로 모두 1명씩 검토하고 1명씩 받습니다.</p>
  <div class="row" style="gap:6px;margin:6px 0 10px"><button class="btn s" onclick="asAuto('${c.code}')">🔀 자동 배정</button><button class="btn s p" onclick="asSave('${c.code}')">저장</button><button class="btn s" onclick="asClear('${c.code}')">배정 지우기</button>${ed?'<span class="hint">저장하지 않은 변경이 있습니다.</span>':''}</div>
  ${none.length?`<div class="notice w" style="margin-bottom:8px">검토를 받지 못하는 학생: ${none.map(x=>esc(x.name)).join(', ')}</div>`:''}
  <div class="asgrid">${sts.map(r=>`<div class="asrow"><b>${esc(r.name)}</b><span class="hint">→ 검토 대상</span><select class="t" onchange="asSet('${c.code}','${r.id}',this.value)"><option value="">미배정</option>${sts.filter(x=>x.id!==r.id).map(x=>`<option value="${x.id}" ${m[r.id]===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>`).join('')}</div></div>`;
@@ -1435,6 +1448,7 @@ function stepMeet(){
   <div>${isMe?`<h4 class="sub">조원에게 들을 것</h4><p class="hint">조원들은 7단계에서 남긴 메모를 말로 전하고, 지정 동료는 원문에 대해 토의합니다. 내가 받은 서면 메모는 9단계에서 다시 볼 수 있습니다.</p>`
    :`<h4 class="sub">💬 내가 남긴 메모 (${myMemos.length})</h4>${myMemos.length?myMemos.map(c=>`<div class="smemo" style="border-left-color:${tagColor(c.tag)}"><span class="badge" style="background:${tagColor(c.tag)}1f;color:${tagColor(c.tag)}">${esc(c.tag)}</span> ${c.p>=0?`<b>${c.p+1}단락</b> `:''}${esc(c.body)}</div>`).join(''):'<p class="hint">이 조원에게 남긴 메모가 없습니다. 발표를 듣고 떠오른 질문 하나를 말해 주세요.</p>'}
    ${iAmRv?`<h4 class="sub" style="margin-top:12px">🗣 원문 토의</h4>${myDR&&myDR.summary?`<div class="fbbox"><b>내가 꼽은 우선 과제</b><div>${esc(myDR.summary.first||'(미작성)')}</div></div>${['content','structure','expression'].filter(k2=>len(myDR.summary[k2])).map(k2=>`<div class="fbbox"><b>${({content:'내용',structure:'구성',expression:'표현'})[k2]} 수정 방향</b><div>${esc(myDR.summary[k2])}</div></div>`).join('')}`:'<p class="hint">8단계 상세 검토를 아직 작성하지 않았습니다. 원문을 읽은 기억을 바탕으로 토의하세요.</p>'}
+    ${draftsOf(pid).length?`<button class="btn s" style="margin-top:8px" onclick="UI.shelfOpen='${pid}';openShelf()">📄 ${esc(cur.name)}의 원문 다시 보기</button>`:''}
     <p class="hint" style="margin-top:8px"><b>토의 질문</b></p><ol class="mq">${MEET_Q.map(x=>`<li>${x}</li>`).join('')}</ol>`:''}`}</div></div></div>
  `+meetNotesCard()+nextBtn(12);
 }
@@ -1626,7 +1640,7 @@ function render(){
  if(ME.role==='teacher'){$('#main').innerHTML=(UI.tpage==='classes'?classesPage():UI.tpage==='plan'?planPage():UI.tpage==='drafts'?draftsPage():teacherDash())+toolsHTML();return}
  if(!S)return;
  if(LIVE&&!INFO&&!INFO_MISSING)return showInfo(false);
- $('#main').innerHTML=planBar()+VIEWS[S.step]()+toolsHTML();afterDraftRender();
+ $('#main').innerHTML=planBar()+(UI.shelf?shelfPage():VIEWS[S.step]())+toolsHTML();afterDraftRender();
 }
 document.addEventListener('mousedown',e=>{if(e.target.id!=='selbtn'&&!e.target.closest('.doc'))$('#selbtn').style.display='none'});
 $('#logo').innerHTML=ART.logo();
