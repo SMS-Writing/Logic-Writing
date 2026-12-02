@@ -1,0 +1,10 @@
+file:///home/runner/work/Logic-Writing/Logic-Writing/seed/seed.mjs:14
+  if (!r.ok) throw new Error(`${method} ${path} → ${r.status} ${t.slice(0, 300)}`);
+                   ^
+
+Error: POST /rest/v1/draft_reviews → 404 {"code":"PGRST205","details":null,"hint":null,"message":"Could not find the table 'public.draft_reviews' in the schema cache"}
+    at call (file:///home/runner/work/Logic-Writing/Logic-Writing/seed/seed.mjs:14:20)
+    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at async file:///home/runner/work/Logic-Writing/Logic-Writing/seed/seed.mjs:62:14
+
+Node.js v20.20.2
