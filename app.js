@@ -77,6 +77,12 @@ function radios(name,cur,fn,opts){return `<div class="judge">${(opts||VERD).map(
 const debouncers={};
 function later(key,fn,ms=700){clearTimeout(debouncers[key]);debouncers[key]=setTimeout(fn,ms)}
 async function q(p){const r=await p;if(r.error){toast('서버 오류: '+r.error.message);throw r.error}return r.data}
+/* 화면을 다시 그릴 때 아직 ‘남기기·추가’를 누르지 않은 입력을 지우지 않도록 */
+function clr(...ids){ids.forEach(i=>{const e=document.getElementById(i);if(e)e.value=''})}
+function typedInputs(){return [...document.querySelectorAll('#main textarea[id],#main input[id]')].filter(e=>!e.getAttribute('oninput')&&!['checkbox','radio','file','password','hidden','number'].includes(e.type)&&e.value.trim()&&e.value!==e.defaultValue)}
+function keepInputs(){const a=document.activeElement;return {v:typedInputs().map(e=>[e.id,e.value]),f:a&&a.id&&a.closest&&a.closest('#main')?[a.id,a.selectionStart,a.selectionEnd]:null}}
+function restoreInputs(k){if(!k)return;k.v.forEach(([id,v])=>{const e=document.getElementById(id);if(e&&!e.value)e.value=v});
+ if(k.f){const e=document.getElementById(k.f[0]);if(e&&e.focus&&document.activeElement!==e){try{e.focus({preventScroll:true});if(e.setSelectionRange&&k.f[1]!=null)e.setSelectionRange(k.f[1],k.f[2])}catch(x){}}}}
 function flashSaved(){const s=$('#saved');if(!s)return;s.textContent='저장됨 ✓';clearTimeout(s._h);s._h=setTimeout(()=>s.textContent='',1500)}
 function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('스크립트를 불러오지 못했습니다'));document.head.appendChild(s)})}
 const nameOf=id=>(PEOPLE[id]&&PEOPLE[id].name)||'(알 수 없음)';
@@ -140,7 +146,7 @@ async function afterLogin(){
  else{
   MYP=await q(db.from('projects').select('*').eq('owner',ME.id).maybeSingle());
   if(!MYP)MYP=await q(db.from('projects').insert({owner:ME.id,class_code:ME.class_code,data:blankData(),shared:false,status:'진행 중'}).select().single());
-  S=Object.assign(blankData(),MYP.data||{});if(!S.author)S.author=ME.name;
+  S=Object.assign(blankData(),MYP.data||{});if(!S.author)S.author=ME.name;SAVE.ver=MYP.updated_at||null;SAVE.base=jcopy(S);SAVE.pending=false;SAVE.fail=0;saveBadge();offerBackup();tabWatch();
   MY=await loadCtx(MYP.id);await loadMyReviews();await loadDR();await loadInfo();await loadRatings();
   await loadPlan(ME.class_code);await loadAssign();await loadEndorse();await loadRoster();await loadDrafts(ME.class_code);
   if(LIVE&&!INFO&&!INFO_MISSING){renderWho();renderNav();return showInfo(false)}
@@ -232,15 +238,59 @@ async function reloadCtx(){
  if(ME.role!=='teacher')await loadMyReviews();
  render();
 }
-function save(){
- if(!MYP)return;
- later('save',async()=>{
-  if(!S||!MYP)return;
-  const r=await db.from('projects').update({data:S,status:S.status,shared:MYP.shared,updated_at:new Date().toISOString()}).eq('id',MYP.id);
-  if(r.error)toast('저장 실패: '+r.error.message);else flashSaved();
- },600);
+/* ===== 저장: 여러 창·기기 덮어쓰기 방지, 실패 시 다시 시도, 기기에 임시 보관 ===== */
+const SAVE={ver:null,base:null,pending:false,busy:false,fail:0};
+const jcopy=x=>JSON.parse(JSON.stringify(x));
+const BK=()=>ME?'lw-bk-'+ME.id:null;
+function backupLocal(){try{if(BK())localStorage.setItem(BK(),JSON.stringify({t:Date.now(),data:S,base:SAVE.base}))}catch(e){}}
+function clearBackup(){try{if(BK())localStorage.removeItem(BK())}catch(e){}}
+function saveBadge(err){let el=document.getElementById('savewarn');
+ if(!SAVE.fail){if(el)el.remove();return}
+ if(!el){el=document.createElement('div');el.id='savewarn';document.body.appendChild(el)}
+ el.innerHTML='⚠ <b>아직 저장되지 않았습니다.</b> 인터넷 연결을 확인하세요. 자동으로 다시 시도합니다. 창을 닫지 마세요. <button class="btn s" onclick="flushSave()">지금 다시 저장</button>'}
+function save(){if(!MYP)return;SAVE.pending=true;backupLocal();later('save',flushSave,600)}
+async function flushSave(){
+ if(!S||!MYP)return;if(SAVE.busy){later('save',flushSave,400);return}
+ clearTimeout(debouncers.save);SAVE.busy=true;
+ const snap=JSON.stringify(S),now=new Date().toISOString();
+ try{
+  let qy=db.from('projects').update({data:S,status:S.status,shared:MYP.shared,updated_at:now}).eq('id',MYP.id);
+  let r;
+  if(SAVE.ver){r=await qy.eq('updated_at',SAVE.ver).select('id,updated_at');if(r.error)throw r.error;
+   if(!r.data||!r.data.length){SAVE.busy=false;return mergeServer()}
+   SAVE.ver=r.data[0].updated_at}
+  else{r=await qy;if(r.error)throw r.error;SAVE.ver=now}
+  MYP.updated_at=SAVE.ver;SAVE.base=JSON.parse(snap);SAVE.fail=0;saveBadge();
+  if(JSON.stringify(S)===snap){SAVE.pending=false;clearBackup();flashSaved()}else later('save',flushSave,300);
+ }catch(e){SAVE.fail++;saveBadge(e);later('save',flushSave,Math.min(30000,3000*SAVE.fail))}
+ finally{SAVE.busy=false}
 }
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&debouncers.save){clearTimeout(debouncers.save);if(MYP)db.from('projects').update({data:S,status:S.status,shared:MYP.shared,updated_at:new Date().toISOString()}).eq('id',MYP.id).then(()=>{})}});
+// 다른 창·기기에서 먼저 저장된 경우: 서버 내용 위에 이 창에서 고친 부분만 얹어 합치기
+async function mergeServer(){
+ try{
+  const r=await db.from('projects').select('*').eq('id',MYP.id).maybeSingle();if(r.error||!r.data)throw r.error||new Error('기록 없음');
+  const srv=Object.assign(blankData(),r.data.data||{}),base=SAVE.base||{},mine=[];
+  Object.keys(S).forEach(k=>{if(JSON.stringify(S[k])!==JSON.stringify(base[k]))mine.push(k)});
+  const theirs=Object.keys(srv).some(k=>!mine.includes(k)&&JSON.stringify(srv[k])!==JSON.stringify(S[k]));
+  const merged=Object.assign({},srv);mine.forEach(k=>merged[k]=S[k]);
+  S=merged;SAVE.base=srv;SAVE.ver=r.data.updated_at;MYP.updated_at=SAVE.ver;
+  toast('다른 창(또는 기기)에서 고친 내용과 합쳤습니다. 홈페이지는 한 창에서만 열어 주세요.');
+  if(theirs){const a=document.activeElement;if(!a||!/TEXTAREA|INPUT/.test(a.tagName))render()}
+  later('save',flushSave,100);
+ }catch(e){SAVE.fail++;saveBadge(e);later('save',flushSave,Math.min(30000,3000*SAVE.fail))}
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&SAVE.pending)flushSave()});
+window.addEventListener('pagehide',()=>{if(SAVE.pending){backupLocal();flushSave()}});
+window.addEventListener('beforeunload',e=>{if(SAVE.pending||SAVE.busy){backupLocal();flushSave();e.preventDefault();e.returnValue=''}});
+window.addEventListener('online',()=>{if(SAVE.pending)flushSave()});
+// 같은 계정으로 다른 창이 열려 있으면 알림
+let BC=null;
+function tabWatch(){try{if(BC)BC.close();BC=new BroadcastChannel('lw-'+ME.id);BC.onmessage=e=>{if(e.data==='hello')BC.postMessage('here');if(e.data==='hello'||e.data==='here')toast('⚠ 이 홈페이지가 다른 창(탭)에서도 열려 있습니다. 한 창만 쓰고 나머지는 닫아 주세요. 두 창에서 쓰면 내용이 섞일 수 있습니다.')};BC.postMessage('hello')}catch(e){}}
+// 저장되지 않은 채 닫힌 내용이 이 기기에 남아 있으면 되살리기
+function offerBackup(){try{const raw=BK()&&localStorage.getItem(BK());if(!raw)return;const b=JSON.parse(raw);if(!b||!b.data)return;
+ const changed=Object.keys(b.data).filter(k=>JSON.stringify(b.data[k])!==JSON.stringify((b.base||{})[k])&&JSON.stringify(b.data[k])!==JSON.stringify(S[k]));
+ if(!changed.length){clearBackup();return}
+ if(confirm(`저장되지 않은 채 닫힌 작성 내용이 이 기기에 남아 있습니다 (${new Date(b.t).toLocaleString('ko-KR')}).\n되살릴까요?`)){changed.forEach(k=>S[k]=b.data[k]);save();toast('되살렸습니다.')}else clearBackup()}catch(e){}}
 
 /* ================= 로그인 (서버 모드) ================= */
 function showAuth(mode){
@@ -371,7 +421,7 @@ function renderWho(){
   $('#who').innerHTML=`<span class="chip"><b>${esc(ME.name)}</b> · ${rl}${cls?' · '+esc(cls):''}</span>${ME.role==='student'&&!INFO_MISSING?'<button class="btn s" onclick="showInfo(true)">내 정보</button>':ME.role==='teacher'?'<button class="btn s" onclick="showPwOnly()">비밀번호</button>':''}<button class="btn s" onclick="logout()">로그아웃</button><span id="saved"></span>`;
  }
 }
-async function demoSwitch(id){if(debouncers.save){clearTimeout(debouncers.save);if(S&&MYP)await db.from('projects').update({data:S,status:S.status,shared:MYP.shared}).eq('id',MYP.id)}db._setMe(id);ME=db._me();await afterLogin()}
+async function demoSwitch(id){if(SAVE.pending)await flushSave();db._setMe(id);ME=db._me();await afterLogin()}
 async function demoReset(k){if(!confirm('체험 데이터를 처음 상태로 되돌릴까요?'))return;db._reset(k);ME=db._me();await afterLogin()}
 function recvCount(){if(!MY)return 0;return MY.comments.filter(c=>!c.auto&&c.author!==ME.id).length+MY.feedback.length+((MYDR&&MYDR.received)||[]).filter(r=>r.summary&&r.summary.submitted).length}
 function newRecv(){const k='aidt-seen9-'+ME.id,n=recvCount();let seen=0;try{seen=+localStorage.getItem(k)||0;if(S.step===9){localStorage.setItem(k,n);return 0}}catch(e){}return Math.max(0,n-seen)}
@@ -409,6 +459,8 @@ function toolsHTML(){
  return `<div class="toolsrow"><button class="btn s p" onclick="openShelf()">📄 동료 초고 읽기</button><button class="btn s" onclick="go(0)">ⓘ 학습 안내</button><button class="btn s" onclick="viewPortfolio()">📄 학습 기록 보기·PDF</button><button class="btn s" onclick="dlPortfolio()">⬇ 학습 기록 Word(.docx)</button>${!LIVE?`<span class="hint" style="margin-left:6px">체험 데이터</span><button class="btn s" onclick="demoReset('draft')">↺ 작성 중으로</button><button class="btn s" onclick="demoReset('full')">📘 모든 단계 완성본</button>`:''}</div>`;
 }
 async function go(n){
+ if(bodyPending()){applyText(S.bodyDraft,true);toast('1단계 본문을 저장하고 단락을 나누었습니다.')}
+ const un=typedInputs().filter(e=>e.id!=='body');if(un.length&&!confirm('아직 ‘남기기 · 추가 · 보내기’를 누르지 않은 글이 있습니다.\n이동하면 그 글은 지워집니다. 그래도 이동할까요?\n(취소를 누르면 이 화면에 남습니다)'))return;
  if(locked(n))toast(n===5?'AI 단계는 중심 주장·모든 단락의 요지·논증 요소를 완성해야 열립니다.':'먼저 5단계에서 AI에게 질문하세요.');
  S.step=n;UI.sel=null;UI.pending=null;UI.flowOpen=false;UI.shelf=false;$('#selbtn').style.display='none';save();
  if(n===7){VIEW=null;PEERS=await q(db.from('projects').select('*').eq('shared',true).neq('owner',ME.id).order('updated_at',{ascending:false}));PEERS=PEERS.filter(p=>p.class_code===ME.class_code)}
@@ -449,7 +501,7 @@ function step0(){
 
 /* ================= 1. 기본 정보 ================= */
 function step1(){
- const txt=S.paras.map(p=>p.text).join('\n\n');
+ const txt=S.bodyDraft!=null?S.bodyDraft:S.paras.map(p=>p.text).join('\n\n');
  return head(1,`<p><b>주제</b>는 ‘무엇에 대해 쓰는가’이고, <b>중심 주장</b>은 ‘글 전체에서 입증하려는 핵심 명제’입니다. 찬반이 갈릴 수 있는 하나의 평서문이어야 합니다.</p>
  <div class="ex"><div class="bad">✗ 주제: 생성형 AI와 대학 교육</div><div class="bad">✗ 질문: 생성형 AI를 어디까지 써야 할까?</div><div class="good">✓ 중심 주장: 대학은 학습자의 사고 과정을 대신하는 생성형 AI 활용을 제한해야 한다.</div></div>`,true)+`
  ${tplCard(true)}
@@ -466,22 +518,23 @@ function step1(){
    <label class="btn">📄 파일 올리기 (.docx · .txt · .md)<input type="file" accept=".docx,.txt,.md" hidden onchange="upload(this.files[0])"></label>
    <span class="hint">또는 아래에 직접 쓰세요. 줄바꿈으로 단락을 구분합니다.</span>
   </div>
-  <textarea id="body" class="t body" placeholder="여기에 글을 쓰세요. 한 단락이 끝나면 줄을 바꿉니다.">${esc(txt)}</textarea>
+  <textarea id="body" class="t body" oninput="S.bodyDraft=this.value;save()" placeholder="여기에 글을 쓰세요. 한 단락이 끝나면 줄을 바꿉니다.">${esc(txt)}</textarea>
   <div class="row" style="margin-top:8px"><button class="btn p" onclick="applyText($('#body').value)">본문 저장 · 단락 나누기</button>${S.paras.length?'<button class="btn" onclick="cancelBody()">🗑 올린 본문 취소</button>':''}${undoBtn('body')}<span class="hint">현재 ${S.paras.length}개 단락 · 취소한 뒤 파일이나 붙여 넣기로 다시 올릴 수 있습니다.</span></div>
   <div class="notice i">🔒 본문은 <b>AI에게 전송되지 않습니다.</b> 동료 검토에 공개하기 전까지는 교수자만 볼 수 있습니다.</div>
  </div>`+myDraftCard()+nextBtn(1);
 }
 function undoBtn(k){return S._undo&&S._undo.k===k?`<button class="btn" onclick="undoCancel()">↩ 방금 취소한 것 되살리기</button>`:''}
 function cancelBody(){if(!confirm('올린 본문(요약문)을 취소할까요?\n단락마다 고른 역할과 쓴 요지도 함께 지워집니다.\n방금 취소한 것은 ‘되살리기’로 한 번 되돌릴 수 있습니다.'))return;
- S._undo={k:'body',paras:JSON.parse(JSON.stringify(S.paras)),title:S.title};S.paras=[];save();render();toast('본문을 취소했습니다. 다시 올리면 됩니다.')}
+ S._undo={k:'body',paras:JSON.parse(JSON.stringify(S.paras)),title:S.title};S.paras=[];S.bodyDraft=null;save();render();toast('본문을 취소했습니다. 다시 올리면 됩니다.')}
 function clearGists(){if(!confirm('모든 단락의 역할·관계·요지를 지우고 처음부터 다시 쓸까요?\n방금 지운 것은 ‘되살리기’로 한 번 되돌릴 수 있습니다.'))return;
  S._undo={k:'gist',paras:JSON.parse(JSON.stringify(S.paras))};S.paras.forEach(p=>{p.gist='';p.role='';p.rel='';p.changed=false});save();render();toast('요지를 모두 지웠습니다. 다시 쓰세요.')}
 function undoCancel(){const u=S._undo;if(!u)return;if(u.k==='body'&&S.paras.length&&!confirm('지금 올라와 있는 본문을 버리고, 취소했던 본문으로 되돌릴까요?'))return;
  S.paras=u.paras;if(u.title&&!S.title)S.title=u.title;S._undo=null;save();render();toast('되살렸습니다.')}
-function applyText(txt){
+function bodyPending(){return S&&S.bodyDraft!=null&&S.bodyDraft.trim()&&S.bodyDraft.split(/\n+/).map(x=>x.trim()).filter(Boolean).join('\n')!==S.paras.map(p=>p.text).join('\n')}
+function applyText(txt,quiet){S.bodyDraft=null;
  const lines=txt.split(/\n+/).map(s=>s.trim()).filter(Boolean);
  S.paras=lines.map((t,i)=>{const o=S.paras[i];if(o){const ch=o.text!==t;return{...o,text:t,changed:o.changed||(ch&&!!o.gist)}}return{text:t,gist:'',role:'',rel:'',an:emptyAn(),changed:false}});
- save();render();toast(`${lines.length}개 단락으로 나누었습니다.`);
+ save();if(quiet)return;render();toast(`${lines.length}개 단락으로 나누었습니다.`);
 }
 async function upload(f){if(!f)return;try{let t;if(/\.docx$/i.test(f.name))t=await readDocx(f);else t=await f.text();if(!S.title)S.title=f.name.replace(/\.[^.]+$/,'');applyText(t)}catch(e){toast('파일을 읽지 못했습니다: '+e.message)}}
 async function zipEntries(file,want){
@@ -701,7 +754,7 @@ function selfHTML(){
  ${SELFQ.map(g=>`<details ${g.qs.some(([id])=>!(c[id]&&c[id].r))?'open':''} style="margin-bottom:8px"><summary style="cursor:pointer;font-weight:700;padding:6px 0">${g.s} <span class="hint">(${g.qs.filter(([id])=>c[id]&&c[id].r).length}/${g.qs.length})</span></summary>
   ${g.qs.map(([id,qq])=>{const x=c[id]||{};return `<div class="pt" style="background:#fff"><div style="font-size:14px">${qq}</div>
    <div class="judge">${SRATE.map(([v,l])=>`<label><input type="radio" name="sc_${id}" ${x.r===v?'checked':''} onchange="setSelf('${id}','r','${v}')"> ${l}</label>`).join('')}</div>
-   ${x.r&&x.r!=='yes'?`<textarea class="t" rows="2" placeholder="어느 단락이 문제인가? 어떻게 고칠까? (10자 이상)" oninput="setSelf('${id}','n',this.value)" ${NP}>${esc(x.n||'')}</textarea>`:''}</div>`}).join('')}</details>`).join('')}
+   ${x.r&&x.r!=='yes'?`<textarea class="t" rows="2" placeholder="어느 단락이 문제인가? 어떻게 고칠까? " oninput="setSelf('${id}','n',this.value)" ${NP}>${esc(x.n||'')}</textarea>`:''}</div>`}).join('')}</details>`).join('')}
  </div>`;
 }
 function setSelf(id,f,v){S.selfchk=S.selfchk||{};S.selfchk[id]=S.selfchk[id]||{};S.selfchk[id][f]=v;save();if(f==='r')render();else renderNav()}
@@ -718,7 +771,7 @@ function step4(){
  <div class="card"><h3>자동 점검 단서 (${D.length})</h3>
   ${D.length?`<ul class="diag">${D.map(d=>`<li>${d[0]==='w'?'⚠️':'ℹ️'} ${esc(d[1])}</li>`).join('')}</ul>`:'<p class="hint">자동으로 찾은 단서가 없습니다. 그래도 아래 질문에 답하며 직접 점검하세요.</p>'}
  </div>
- <div class="card"><h3>현재 구조 진단</h3><p class="hint">각 20자 이상. 자기 글의 약점을 먼저 찾은 사람이 AI와 동료의 의견도 잘 판단합니다.</p>
+ <div class="card"><h3>현재 구조 진단</h3><p class="hint">자기 글의 약점을 먼저 찾은 사람이 AI와 동료의 의견도 잘 판단합니다.</p>
   ${OUTQ.map((q,k)=>`<label class="f">${q}</label><textarea class="t" rows="3" oninput="S.outline[${k}]=this.value;save();renderNav()" ${NP}>${esc(S.outline[k])}</textarea>`).join('')}
  </div>`+selfHTML()+aiCard('ro','🤖 AI에게 역개요 점검받기',`<p>자가 점검을 마쳤다면, 같은 역개요를 AI에게 보여 주고 <b>내가 놓친 곳</b>이 있는지 물어볼 수 있습니다. 프롬프트에는 <b>중심 주장과 단락별 역할·요지·연결, 내가 먼저 찾은 문제</b>만 들어 있고 <b>원문은 들어가지 않습니다.</b></p>
  <p>AI의 지적은 정답이 아니라 <b>확인해 볼 질문</b>입니다. 원문을 다시 읽고 정말 그런지 스스로 판단하세요. 요지만 보고 한 말이라 원문과 맞지 않는 지적도 있습니다. <b>내가 먼저 찾은 문제와 AI의 지적이 겹치는지, 다른지</b>를 비교해 보면 자기 글을 보는 눈이 길러집니다.</p>`,'roAI','AI 지적 가운데 원문을 확인해 보니 맞았던 것 / 받아들이지 않은 것과 그 이유 (내 말로)')+nextBtn(4);
@@ -875,20 +928,17 @@ async function copyPrompt(){
 }
 function saveExt(){
  const pts=[0,1,2].map(j=>({t:$('#ex_t'+j).value.trim(),p:$('#ex_p'+j).value})).filter(x=>x.t);
- if(!pts.length)return toast('AI의 지적을 하나 이상 내 말로 요약하세요.');
- if(pts.some(x=>x.t.length<15))return toast('각 지적을 15자 이상, 무엇이 왜 문제인지 드러나게 요약하세요.');
- if(!$('#ex_ok').checked)return toast('내 말로 요약했는지 확인란에 체크하세요.');
  const tool=$('#ex_tool').value,type=$('#ex_type').value;
  S.ai.push({id:uid(),type:'외부 AI · '+tool,q:type,ext:true,tool,refusal:false,at:new Date().toISOString(),
   points:pts.map(x=>({p:x.p===''||x.p==='all'?null:+x.p,text:x.t,verdict:'',reason:'',plan:''}))});
- save();go(6);
+ save();clr('ex_t0','ex_t1','ex_t2');go(6);
 }
 function askAI(){
  const qq=$('#aiq').value.trim(),type=$('#aitype').value;
- if(qq.length<5)return toast('질문을 5자 이상 쓰세요.');
+ if(!qq)return toast('질문이 비어 있습니다.');
  const nq=norm(qq),nd=norm(S.paras.map(p=>p.text).join(''));
  for(let i=0;i+12<=nq.length;i++){if(nd.includes(nq.slice(i,i+12)))return toast('질문에 본문 문장이 들어 있습니다. 본문은 AI에 보낼 수 없습니다. 단락 번호로 가리켜 물어보세요.')}
- S.ai.push({id:uid(),type,q:qq,...mock(type,qq),at:new Date().toISOString()});save();render();
+ S.ai.push({id:uid(),type,q:qq,...mock(type,qq),at:new Date().toISOString()});save();clr('aiq');render();
 }
 function mock(type,qq){
  if(/(고쳐|써\s*줘|써\s*주|작성해|대신|다듬|바꿔\s*줘|첨삭|윤문|요약해|만들어\s*줘|완성해)/.test(qq))return{refusal:true,points:[{text:'이 도구는 문장을 대신 쓰거나 고치거나 요약하지 않습니다. 질문을 바꿔 보세요. 예: “3단락 요지에서 중심 주장으로 가려면 어떤 전제가 필요한가?”',verdict:'',reason:''}]};
@@ -913,14 +963,14 @@ function step6(){
   ${e.ext?'<div class="hint" style="margin-bottom:4px">아래는 AI의 답을 내가 요약한 것입니다.</div>':''}
   ${e.points.map((pt,j)=>`<div class="pt"><div class="tx ${e.ext?'ext':''}">${pt.p!==null&&pt.p!==undefined?`<b>${pt.p+1}단락</b> · `:''}${esc(pt.text)}</div>
    ${e.refusal?'<div class="hint">대필 요청이 거절되었습니다. 판단할 필요가 없습니다.</div>':`${radios(`v${k}_${j}`,pt.verdict,`(v=>judge(${k},${j},'verdict',v))`)}
-   <textarea class="t" rows="2" placeholder="판단 근거 (20자 이상): 원문의 어느 부분 때문에 이 지적이 맞거나 틀렸는가?" oninput="judge(${k},${j},'reason',this.value)" ${NP}>${esc(pt.reason)}</textarea>
-   <div class="hint" id="jl${k}_${j}">${len(pt.reason)}/20자</div>
-   ${pt.verdict&&pt.verdict!=='거부'?`<label class="f">반영 방법 (10자 이상): 내 글의 어디를 어떻게 고칠 것인가?</label><textarea class="t" rows="2" oninput="judge(${k},${j},'plan',this.value)" ${NP}>${esc(pt.plan||'')}</textarea>`:''}`}
+   <textarea class="t" rows="2" placeholder="판단 근거: 원문의 어느 부분 때문에 이 지적이 맞거나 틀렸는가?" oninput="judge(${k},${j},'reason',this.value)" ${NP}>${esc(pt.reason)}</textarea>
+   <div class="hint" id="jl${k}_${j}">${len(pt.reason)}자</div>
+   ${pt.verdict&&pt.verdict!=='거부'?`<label class="f">반영 방법: 내 글의 어디를 어떻게 고칠 것인가?</label><textarea class="t" rows="2" oninput="judge(${k},${j},'plan',this.value)" ${NP}>${esc(pt.plan||'')}</textarea>`:''}`}
   </div>`).join('')}</div>`).reverse().join('')}
  <div class="card"><h3>원문과 대조해 추가로 발견한 점</h3><p class="hint">AI가 짚지 않았지만, 원문을 다시 읽으며 새로 찾은 문제를 쓰세요.</p><textarea class="t" rows="3" oninput="S.aiExtra=this.value;save()" ${NP}>${esc(S.aiExtra)}</textarea></div>
  <div class="row"><button class="btn" onclick="go(5)">← AI에게 더 물어보기</button></div>`+nextBtn(6);
 }
-function judge(k,j,f,v){S.ai[k].points[j][f]=v;save();if(f==='verdict')return render();if(f==='reason'){const l=$('#jl'+k+'_'+j);if(l)l.textContent=len(v)+'/20자'}renderNav()}
+function judge(k,j,f,v){S.ai[k].points[j][f]=v;save();if(f==='verdict')return render();if(f==='reason'){const l=$('#jl'+k+'_'+j);if(l)l.textContent=len(v)+'자'}renderNav()}
 
 /* ================= 공통: 문서·메모 보기 ================= */
 function paraHTML(ctx,i){
@@ -977,9 +1027,9 @@ function onSel(){setTimeout(()=>{
  UI.sel={p:+a.dataset.p,quote:qq};
 },0)}
 function startComment(){if(!UI.sel||!CUR)return;if(CUR.project.data.paras[UI.sel.p].text.indexOf(UI.sel.quote)<0)return toast('단락 안의 연속된 문장만 선택하세요.');UI.pending=UI.sel;$('#selbtn').style.display='none';getSelection().removeAllRanges();render();setTimeout(()=>{const b=$('#cbody');if(b)b.focus()},50)}
-async function addComment(){const body=$('#cbody').value.trim();if(body.length<5)return toast('메모 내용을 5자 이상 쓰세요.');
+async function addComment(){const body=$('#cbody').value.trim();if(!body)return toast('메모 내용이 비어 있습니다.');clr('cbody');
  await q(db.from('comments').insert({project:CUR.pid,author:ME.id,auto:false,p:UI.pending.p,quote:UI.pending.quote,tag:$('#ctag').value,body,resolved:false,resp:null}));UI.pending=null;await reloadCtx()}
-async function reply(id){const i=$('#r_'+id),v=i.value.trim();if(!v)return;await q(db.from('replies').insert({comment:id,author:ME.id,body:v}));await reloadCtx()}
+async function reply(id){const i=$('#r_'+id),v=i.value.trim();if(!v)return;i.value='';await q(db.from('replies').insert({comment:id,author:ME.id,body:v}));await reloadCtx()}
 async function toggleRes(id){const c=CUR.comments.find(c=>c.id===id);await q(db.from('comments').update({resolved:!c.resolved}).eq('id',id));await reloadCtx()}
 async function delComment(id){if(!confirm('메모를 삭제할까요?'))return;await q(db.from('comments').delete().eq('id',id));await reloadCtx()}
 function focusC(id){UI.focusC=id;render();setTimeout(()=>{const c=$('#cc_'+id);if(c)c.scrollIntoView({block:'nearest',behavior:'smooth'})},30)}
@@ -1006,8 +1056,7 @@ function fbForm(ctx){
   ${ctx.feedback.filter(f=>f.reviewer!==ME.id&&ME.role==='teacher').map(f=>fbBox(f,ctx.project.owner)+(f.resp&&f.resp.verdict?`<div class="hint"><b>작성자 답변</b> [${esc(f.resp.verdict)}] ${esc(f.resp.plan)}</div>`:'')+'</div>').join('')}`;
 }
 async function submitFb(){
- const o={};for(const [k] of FBQ){o[k]=$('#fb_'+k).value.trim();if(o[k].length<10)return toast('네 항목을 모두 10자 이상 구체적으로 쓰세요.')}
- if([...document.querySelectorAll('.fbchk')].some(c=>!c.checked))return toast('제출 전 확인 항목을 모두 점검하세요.');
+ const o={};for(const [k] of FBQ){o[k]=$('#fb_'+k).value.trim()}
  await q(db.from('feedback').upsert({project:CUR.pid,reviewer:ME.id,...o},{onConflict:'project,reviewer'}));
  toast('종합 피드백을 제출했습니다.');await reloadCtx();
 }
@@ -1052,10 +1101,8 @@ function sumReview(ctx){
 }
 async function addSumMemo(p){
  const k=p<0?'all':p,tag=$('#st_'+k).value,d=$('#sd_'+k).value.trim(),e=$('#se_'+k).value.trim(),sg=$('#ss_'+k).value.trim();
- if(d.length<3)return toast('① 무엇이 눈에 띄었는지 쓰세요.');
- if(e.length<5)return toast('② 왜 그런지 이유를 쓰세요.');
- if(tag!=='좋은 점'&&sg.length<5)return toast('③ 어떻게 고치면 좋을지 방향을 제안하세요.');
- const body=d+' — '+e+(sg?' → 제안: '+sg:'');UI.sOpen=null;
+ if(!d&&!e&&!sg)return toast('메모 칸이 모두 비어 있습니다.');
+ const body=[d,e].filter(Boolean).join(' — ')+(sg?' → 제안: '+sg:'');UI.sOpen=null;clr('sd_'+k,'se_'+k,'ss_'+k);
  await q(db.from('comments').insert({project:CUR.pid,author:ME.id,auto:false,p,quote:p<0?'§전체':'§요지',tag,body,resolved:false,resp:null}));
  await reloadCtx();
 }
@@ -1090,7 +1137,7 @@ function rateAll(){
  return `<p class="hint">의견마다 <b>내 글을 고치는 데 실제로 쓸모 있었는지</b>를 기준으로 고르세요. 친한 정도가 아니라 위치와 이유가 구체적이었는지, 고칠 방향이 분명했는지를 봅니다. 조 모임에서 말로 들은 내용도 함께 떠올리세요.</p>
  ${T.map(x=>`<div class="card rcard"><div class="rc-h"><b>${esc(nameOf(x.reviewer))}</b> <span class="badge">${RKIND[x.kind]}</span>${RATINGS[x.kind+':'+x.target]?'<span class="pill ok">✓ 평가함</span>':''}</div>${prev(x)}${rateBox(x.kind,x.target,x.reviewer)}</div>`).join('')}`;
 }
-const RESP_PH='이 의견을 어떻게 이해했는가? 왜 그렇게 판단했는가? 어떻게 반영할 것인가? (보류라면 그 이유나 나의 다른 의견, 10자 이상)';
+const RESP_PH='이 의견을 어떻게 이해했는가? 왜 그렇게 판단했는가? 어떻게 반영할 것인가? (보류라면 그 이유나 나의 다른 의견)';
 function memoResp(){
  CUR=MY;const n=MY.comments.filter(c=>!noResp(c)),good=MY.comments.filter(noResp);if(!n.length&&!good.length)return '<p class="hint">아직 받은 메모가 없습니다.</p>';
  return (good.length?`<div class="notice o"><b>받은 칭찬</b><br>${good.map(c=>`· ${esc(memoWhere(c))} — ${esc(c.body)} <span class="hint">(${esc(nameOf(c.author))})</span>`).join('<br>')}</div>`:'')+n.map(c=>{const col=tagColor(c.tag),r=c.resp||{},rl=roleOf(c,MYP.owner);return `<div class="ccard" style="border-left-color:${col};margin-bottom:10px">
@@ -1209,7 +1256,7 @@ function drGive(){
  const a=mine.answers||{},sm=mine.summary||{},qs=drQs(),done=qs.filter(([id])=>a[id]&&a[id].r).length,sub=!!sm.submitted,mc=(a.memos||[]).length;
  const qHTML=([id,qq])=>{const x=a[id]||{};return `<div class="pt" style="background:#fff"><div style="font-weight:600;font-size:14px">${qq}</div>
   <div class="judge">${RATE.map(([v,l])=>`<label><input type="radio" name="dr_${id}" ${x.r===v?'checked':''} onchange="setDrAns('${id}','r','${v}')"> ${l}</label>`).join('')}</div>
-  ${x.r==='fix'?`<textarea class="t" rows="2" placeholder="어느 단락·문장에서 무엇이 문제인가? (10자 이상)" oninput="setDrAns('${id}','n',this.value)" ${NP}>${esc(x.n||'')}</textarea>`:''}</div>`};
+  ${x.r==='fix'?`<textarea class="t" rows="2" placeholder="어느 단락·문장에서 무엇이 문제인가?" oninput="setDrAns('${id}','n',this.value)" ${NP}>${esc(x.n||'')}</textarea>`:''}</div>`};
  return `${targetId()&&targetId()!==mine.author&&PEOPLE[targetId()]?`<div class="notice w">${ASSIGN?'교수자가 배정한':'조 순서상'} 검토 대상은 <b>${esc(nameOf(targetId()))}</b>입니다. 지금은 ${esc(nameOf(mine.author))}를 검토하고 있습니다. 바꾸려면 ‘대상 바꾸기’를 누르세요.</div>`:''}${endBadge('draft',mine.id)}<div class="toggle" style="justify-content:space-between"><span><b>검토 대상: ${esc(nameOf(mine.author))}</b><br><span class="hint">아래 <b>📄 초고 전문</b>에서 바로 읽거나 LMS에서 열어 두고, 끝까지 읽은 뒤 작성하세요.</span></span><span>${sub?'<span class="lv h">제출함</span>':''} <button class="btn s" onclick="resetDR()">대상 바꾸기</button></span></div>
  <div class="stats"><div class="stat"><b>${done}/${qs.length}</b>점검 질문</div><div class="stat"><b>${mc}</b>상세 메모</div>${AREAS.filter(x=>x.memo).map(x=>`<div class="stat"><b>${drMemos(mine,x.k).length}</b>${x.t} 메모</div>`).join('')}<span class="hint">입력하면 자동 저장됩니다</span></div>
  ${draftPanel(mine.author,true)}
@@ -1220,16 +1267,16 @@ function drGive(){
   <h4 class="sub">${ar.t} 메모 ${ar.memo?'<span class="hint">(1개 이상)</span>':'<span class="hint">(선택)</span>'}</h4>
   ${drMemos(mine,ar.k).map(m=>`<div class="dmemo"><b>${esc(m.where||'위치 미지정')}</b> ${esc(m.body)} <button class="xbtn" onclick="delDrMemo('${m.id}')" title="삭제">✕</button></div>`).join('')||'<p class="hint" style="margin:4px 0">아직 메모가 없습니다.</p>'}
   <div class="dminput"><input class="t" id="dmw_${ar.k}" maxlength="40" placeholder="① 위치 (예: 2단락 셋째 문장)"><textarea class="t" id="dmb_${ar.k}" rows="2" maxlength="200" placeholder="② 문제: 무엇이 왜 문제인가 (또는 무엇이 왜 좋은가)" ${NP}></textarea><textarea class="t" id="dms_${ar.k}" rows="2" maxlength="200" placeholder="③ 제안: 어떻게 고치면 좋을까 (고칠 문장을 대신 쓰지 말고 방향만)" ${NP}></textarea><button class="btn s p" onclick="addDrMemo('${ar.k}')">＋ 메모 추가</button></div>
-  <label class="f">${ar.t} 면 수정 방향 <span class="hint">(15자 이상, 위 메모를 종합해서)</span></label><textarea class="t" rows="3" oninput="setDrSum('${ar.k}',this.value)" ${NP}>${esc(sm[ar.k]||'')}</textarea>
+  <label class="f">${ar.t} 면 수정 방향 <span class="hint">(위 메모를 종합해서)</span></label><textarea class="t" rows="3" oninput="setDrSum('${ar.k}',this.value)" ${NP}>${esc(sm[ar.k]||'')}</textarea>
  </details>`}).join('')}
  <div class="card"><h3>종합</h3>${SAVEHINT('상세 검토는')}
-  ${DRS.filter(([k])=>['thesis','best','first'].includes(k)).map(([k,lab,m])=>`<label class="f">${lab} <span class="hint">(${m}자 이상)</span></label><textarea class="t" rows="2" oninput="setDrSum('${k}',this.value)" ${NP}>${esc(sm[k]||'')}</textarea>`).join('')}
+  ${DRS.filter(([k])=>['thesis','best','first'].includes(k)).map(([k,lab,m])=>`<label class="f">${lab}</label><textarea class="t" rows="2" oninput="setDrSum('${k}',this.value)" ${NP}>${esc(sm[k]||'')}</textarea>`).join('')}
   <div class="drmiss ${drMissing(mine).length?'':'ok'}" id="drmiss">${drMissHTML(mine)}</div>
   <div class="row" style="margin-top:12px"><button class="btn p" onclick="submitDR()">${sub?'고쳐서 다시 제출':'검토 제출'}</button>${sub?`<button class="btn" onclick="unsubmitDR()">제출 취소</button><span class="hint">제출: ${esc(fmt(sm.submitted_at))}</span>`:''}</div></div>`;
 }
 function addDrMemo(k){const m=MYDR.given[0],where=$('#dmw_'+k).value.trim(),pb=$('#dmb_'+k).value.trim(),sg=$('#dms_'+k).value.trim();
- if(!where)return toast('① 위치를 쓰세요. (예: 2단락 셋째 문장)');if(pb.length<10)return toast('② 무엇이 왜 문제인지 10자 이상 쓰세요.');if(sg.length<5)return toast('③ 고칠 방향을 제안하세요.');
- const body=pb+' → 제안: '+sg;m.answers=m.answers||{};m.answers.memos=m.answers.memos||[];m.answers.memos.push({id:uid(),area:k,where,body});saveDR(true);render()}
+ if(!where&&!pb&&!sg)return toast('메모 칸이 모두 비어 있습니다.');
+ const body=(pb||'')+(sg?' → 제안: '+sg:'');m.answers=m.answers||{};m.answers.memos=m.answers.memos||[];m.answers.memos.push({id:uid(),area:k,where,body});saveDR(true);clr('dmw_'+k,'dmb_'+k,'dms_'+k);render()}
 function delDrMemo(id){const m=MYDR.given[0];m.answers.memos=(m.answers.memos||[]).filter(x=>x.id!==id);saveDR(true);render()}
 async function startDR(pick){const id=pick||$('#dr_pick').value;if(!id)return toast('검토할 동료를 고르세요.');await q(db.from('draft_reviews').insert({author:id,reviewer:ME.id,answers:{},summary:{}}));await loadDR();render()}
 async function resetDR(){const m=MYDR.given[0];if(!confirm(`${nameOf(m.author)}에 대한 검토 내용을 지우고 대상을 다시 고를까요?`))return;await q(db.from('draft_reviews').delete().eq('id',m.id));await loadDR();await loadCounts();render()}
@@ -1239,21 +1286,16 @@ function setDrSum(k,v){const m=MYDR.given[0];m.summary=m.summary||{};m.summary[k
 async function unsubmitDR(){const m=MYDR.given[0];if(!confirm('검토 제출을 취소할까요? 쓴 내용은 그대로 남고, 동료에게는 다시 제출할 때까지 보이지 않습니다.'))return;m.summary.submitted=false;delete m.summary.submitted_at;await saveDR(true);await loadCounts();toast('제출을 취소했습니다. 고친 뒤 다시 제출하세요.');render()}
 function drMissing(m){const a=m.answers||{},sm=m.summary||{},out=[];
  AREAS.forEach((ar,ai)=>{const parts=[];const nq=ar.qs.filter(([id])=>!(a[id]&&a[id].r)).length;if(nq)parts.push(`점검 질문 ${nq}개 고르기`);
-  const nf=ar.qs.filter(([id])=>a[id]&&a[id].r==='fix'&&len(a[id].n)<10).length;if(nf)parts.push(`‘보완 필요’ ${nf}개에 이유 10자 이상`);
+  const nf=ar.qs.filter(([id])=>a[id]&&a[id].r==='fix'&&!len(a[id].n)).length;if(nf)parts.push(`‘보완 필요’ ${nf}개에 이유`);
   if(ar.memo&&!drMemos(m,ar.k).length)parts.push('위치 메모 1개 (위치·문제·제안 쓰고 ‘메모 추가’)');
-  const d=DRS.find(([k])=>k===ar.k);if(d&&len(sm[ar.k])<d[2])parts.push(`맨 아래 ‘수정 방향’ ${d[2]}자 이상 (지금 ${len(sm[ar.k])}자)`);
+  const d=DRS.find(([k])=>k===ar.k);if(d&&!len(sm[ar.k]))parts.push('맨 아래 ‘수정 방향’');
   if(parts.length)out.push({ai,k:ar.k,t:`‘${ar.t}’ 칸: `+parts.join(' · ')+(ar.k==='citation'&&nq?' — 인용이 없는 글이면 ‘해당 없음’':'')})});
- DRS.filter(([k,,mm])=>!AREAS.some(x=>x.k===k)&&len(sm[k])<mm).forEach(([k,l,mm])=>out.push({t:`종합 ‘${l.split(' —')[0]}’ ${mm}자 이상 (지금 ${len(sm[k])}자)`}));
+ DRS.filter(([k,,mm])=>!AREAS.some(x=>x.k===k)&&!len(sm[k])).forEach(([k,l,mm])=>out.push({t:`종합 ‘${l.split(' —')[0]}’`}));
  return out}
 function drOpen(ai,k){UI.a8=UI.a8||{};UI.a8[ai]=true;render();setTimeout(()=>{const e=document.querySelector('.area-'+k);if(e){e.open=true;e.scrollIntoView({behavior:'smooth',block:'start'})}},60)}
-function drMissHTML(m){const L=drMissing(m);return L.length?`<b>⚠ 제출하려면 아직 ${L.length}가지가 남았습니다</b><ul>${L.map(x=>`<li>${esc(x.t)}${x.k?` <button class="btn s" type="button" onclick="drOpen(${x.ai},'${x.k}')">펼쳐서 채우기</button>`:''}</li>`).join('')}</ul>`:'<b>✅ 모든 항목을 채웠습니다. 제출할 수 있습니다.</b>'}
+function drMissHTML(m){const L=drMissing(m);return L.length?`<b>📝 비어 있는 칸 ${L.length}곳 — 비워 둔 채로도 제출할 수 있습니다</b><ul>${L.map(x=>`<li>${esc(x.t)}${x.k?` <button class="btn s" type="button" onclick="drOpen(${x.ai},'${x.k}')">펼쳐서 채우기</button>`:''}</li>`).join('')}</ul>`:'<b>✅ 모든 칸을 채웠습니다.</b>'}
 function drMissPaint(){const e=$('#drmiss'),m=MYDR&&MYDR.given[0];if(e&&m){e.innerHTML=drMissHTML(m);e.classList.toggle('ok',!drMissing(m).length)}}
 async function submitDR(){const m=MYDR.given[0];
- if(drMissing(m).length){drMissPaint();const e=$('#drmiss');if(e){e.scrollIntoView({behavior:'smooth',block:'center'});e.classList.remove('flash');void e.offsetWidth;e.classList.add('flash')}}
- const miss=drQs().filter(([id])=>!(m.answers[id]&&m.answers[id].r)).length;if(miss)return toast(`답하지 않은 점검 질문이 ${miss}개 있습니다.`);
- const nf=drQs().filter(([id])=>m.answers[id].r==='fix'&&len(m.answers[id].n)<10).length;if(nf)return toast(`‘보완 필요’ 항목 ${nf}개에 구체적인 설명(10자 이상)을 쓰세요.`);
- const nm=AREAS.find(x=>x.memo&&!drMemos(m,x.k).length);if(nm)return toast(`‘${nm.t}’ 영역에 메모를 1개 이상 남기세요.`);
- const sm=DRS.find(([k,,mm])=>len(m.summary[k])<mm);if(sm)return toast(`‘${sm[1].split(' —')[0]}’을(를) ${sm[2]}자 이상 쓰세요.`);
  m.summary.submitted=true;m.summary.submitted_at=new Date().toISOString();await saveDR(true);toast('초고 검토를 제출했습니다.');render()}
 function drFlags(r){const a=r.answers||{};return DRQ.map(g=>({s:g.s,items:g.qs.filter(([id])=>a[id]&&a[id].r==='fix').map(([id,qq])=>({qq,n:a[id].n}))})).filter(g=>g.items.length)}
 function drSummaryHTML(r){const s=r.summary||{},a=r.answers||{},good=drQs().filter(([id])=>a[id]&&a[id].r==='good').length,fix=drQs().filter(([id])=>a[id]&&a[id].r==='fix').length,mc=(a.memos||[]).length;
@@ -1270,7 +1312,7 @@ function drGet(){
    <textarea class="t" rows="2" placeholder="이해한 내용 · 판단 이유 · 반영 계획 (보류라면 이유나 다른 의견)" oninput="setDrResp('${r.id}','${k}','plan',this.value)" ${NP}>${esc(x.plan||'')}</textarea>`};
  return recv.map(r=>{const s=r.summary,[l,lab]=level(jacc(S.thesis,s.thesis));return `<div class="card">${endBadge('draft',r.id)}${drSummaryHTML(r)}
   <div class="pcard" style="margin:10px 0"><div class="gistbox" style="background:#eef1f6"><small style="color:#444">내가 세운 중심 주장</small>${esc(S.thesis||'(1단계에서 작성)')}</div><div class="gistbox"><small>동료가 읽은 중심 주장</small>${esc(s.thesis)} <span class="lv ${l}">${lab}</span></div></div>
-  <p class="hint">영역마다 동료의 점검과 메모를 읽고, 수용·부분 수용·보류를 고른 뒤 반영 계획이나 보류 이유를 쓰세요. (10자 이상)</p>
+  <p class="hint">영역마다 동료의 점검과 메모를 읽고, 수용·부분 수용·보류를 고른 뒤 반영 계획이나 보류 이유를 쓰세요.</p>
   ${AREAS.map(ar=>`<div class="fbbox area-${ar.k}"><h4 style="margin:0 0 4px">${ar.t} <span class="hint">${ar.d}</span></h4>${drAreaHTML(r,ar)}${respUI(r,ar.k)}</div>`).join('')}
   <div class="fbbox"><h4 style="margin:0 0 4px">우선 과제</h4><div>${esc(s.first)}</div>${respUI(r,'first')}</div>${rateBox('draft',r.id,r.reviewer)}</div>`}).join('');
 }
@@ -1334,7 +1376,7 @@ function stepRev(){
   <div><b class="hint">수정 후 (수정개요)</b><div class="thesis"><small>중심 주장</small>${esc(S.thesis)}</div>${S.rev.filter(r=>r.op!=='삭제').map((r,i)=>`<div class="node" style="margin-bottom:4px"><span class="n">${i+1}</span><div><span class="badge">${esc(r.role||'역할?')}</span><span class="badge" style="background:var(--accent-soft);color:var(--accent)">${esc(r.op)}</span>${esc(r.gist)||'<i class="hint">요지 미작성</i>'}</div></div>`).join('')}</div></div></div>`:''}
  <div class="card"><h3>수정 설계의 근거</h3>
   <label class="f">단락 사이의 논리적 연결을 보완할 방법</label><textarea class="t" rows="3" oninput="S.revLogic=this.value;save()" ${NP}>${esc(S.revLogic)}</textarea>
-  <label class="f">자기 점검·AI 조언·동료 피드백을 반영한 수정 판단의 이유 (20자 이상)</label><textarea class="t" rows="4" oninput="S.revReason=this.value;save();renderNav()" ${NP}>${esc(S.revReason)}</textarea>
+  <label class="f">자기 점검·AI 조언·동료 피드백을 반영한 수정 판단의 이유</label><textarea class="t" rows="4" oninput="S.revReason=this.value;save();renderNav()" ${NP}>${esc(S.revReason)}</textarea>
  </div>
  <div class="notice i">수정개요대로 글을 고친 뒤 1단계에서 본문을 다시 저장하면, 바뀐 단락은 2단계에서 요지를 다시 확인하도록 표시됩니다.</div>`+nextBtn(10);
 }
@@ -1362,8 +1404,8 @@ async function saveToTeacher(clear){const v=clear?'':(($('#toT')||{}).value||'')
  const row={note_to_teacher:v||null,note_at:v?new Date().toISOString():null,updated_at:new Date().toISOString()};
  const r=await db.from('student_info').update(row).eq('id',ME.id);
  if(r.error)return toast(/column|schema/i.test(r.error.message)?'아직 보낼 수 없습니다(교수자 설정 필요). 교수자에게 직접 말해 주세요.':'보내기 실패: '+r.error.message);
- INFO=Object.assign(INFO||{id:ME.id},row);render();toast(v?'교수자에게 보냈습니다. 고치거나 취소할 수 있습니다.':'보낸 말을 취소했습니다.')}
-function submitAll(){const miss=STEPS.slice(1,11).map((s,i)=>stepDone(i+1)?null:(i+1)+'단계').filter(Boolean);if(miss.length&&!confirm(`아직 끝나지 않은 단계가 있습니다: ${miss.join(', ')}\n그래도 제출할까요?`))return;if(REFQ.some((_,k)=>len(S.reflect[k])<20))return toast('성찰 질문에 각각 20자 이상 답하세요.');S.status='제출 완료';save();render();toast('학습 기록을 제출했습니다.')}
+ INFO=Object.assign(INFO||{id:ME.id},row);clr('toT');render();toast(v?'교수자에게 보냈습니다. 고치거나 취소할 수 있습니다.':'보낸 말을 취소했습니다.')}
+function submitAll(){S.status='제출 완료';save();render();toast('학습 기록을 제출했습니다. 비어 있는 칸은 나중에 채우고 다시 제출해도 됩니다.')}
 
 /* ================= 교수자 ================= */
 async function loadTeacher(){
@@ -1747,10 +1789,11 @@ function render(){
  if(!ME)return;
  const hd=document.querySelector('header');if(hd)document.documentElement.style.setProperty('--hh',hd.offsetHeight+'px');
  renderWho();renderNav();
- if(ME.role==='teacher'){$('#main').innerHTML=(UI.tpage==='classes'?classesPage():UI.tpage==='plan'?planPage():UI.tpage==='drafts'?draftsPage():UI.tpage==='timer'?timerPage():teacherDash())+toolsHTML();return}
+ const KEEP=keepInputs();
+ if(ME.role==='teacher'){$('#main').innerHTML=(UI.tpage==='classes'?classesPage():UI.tpage==='plan'?planPage():UI.tpage==='drafts'?draftsPage():UI.tpage==='timer'?timerPage():teacherDash())+toolsHTML();restoreInputs(KEEP);return}
  if(!S)return;
  if(LIVE&&!INFO&&!INFO_MISSING)return showInfo(false);
- $('#main').innerHTML=planBar()+(UI.shelf?shelfPage():VIEWS[S.step]())+toolsHTML();afterDraftRender();
+ $('#main').innerHTML=planBar()+(UI.shelf?shelfPage():VIEWS[S.step]())+toolsHTML();restoreInputs(KEEP);afterDraftRender();
  try{if(!UI.shelf&&typeof SCENE!=="undefined")SCENE.place(S.step)}catch(e){}
 }
 document.addEventListener('mousedown',e=>{if(e.target.id!=='selbtn'&&!e.target.closest('.doc'))$('#selbtn').style.display='none'});

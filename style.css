@@ -594,3 +594,5 @@ header .brand i.prog{display:block;font-style:normal;font-size:11px;font-weight:
 .drmiss{margin-top:12px;border:1px solid #f0c98a;background:#fff8ec;border-radius:10px;padding:10px 14px;font-size:14.5px;line-height:1.6}
 .drmiss ul{margin:4px 0 0 18px;padding:0}.drmiss.ok{border-color:#9fd4b6;background:#eefaf3}
 .drmiss.flash{animation:drFlash 1.2s}@keyframes drFlash{0%,100%{box-shadow:none}30%{box-shadow:0 0 0 4px #f0a83a88}}
+#savewarn{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:9999;background:#fff4e5;border:2px solid #e39b2f;color:#6b3d00;border-radius:12px;padding:10px 16px;font-size:14.5px;box-shadow:0 6px 24px rgba(0,0,0,.18);max-width:min(92vw,640px);line-height:1.5}
+#savewarn .btn{margin-left:6px}
