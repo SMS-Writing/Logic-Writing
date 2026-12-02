@@ -379,3 +379,86 @@ revoke all on function public.teacher_reset_password(uuid, text) from public, an
 grant execute on function public.teacher_reset_password(uuid, text) to authenticated;
 
 notify pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------------
+-- 조 편성과 화살표 순서 지정 동료 (2026-12-02 추가)
+-- 명단(이름·학과)은 교수자만 볼 수 있음. 학생은 아래 함수로 '우리 조 이름'과 '내 검토 대상'만 받음
+-- ---------------------------------------------------------------------
+create table if not exists public.roster(
+  class_code text not null references public.classes(code) on delete cascade,
+  grp int not null,
+  ord int not null,
+  name text not null,
+  dept text not null default '',
+  student uuid references public.profiles(id) on delete set null,
+  absent boolean not null default false,
+  primary key(class_code, grp, ord)
+);
+grant select, insert, update, delete on public.roster to authenticated;
+alter table public.roster enable row level security;
+drop policy if exists ro_all on public.roster;
+create policy ro_all on public.roster for all to authenticated using (public.is_teacher()) with check (public.is_teacher());
+
+-- 학생이 로그인하면 같은 분반·같은 이름의 명단 칸에 자기 계정을 연결
+create or replace function public.link_roster() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if exists(select 1 from public.roster where student = auth.uid()) then return; end if;
+  update public.roster r set student = auth.uid()
+    from public.profiles p
+   where p.id = auth.uid() and p.role = 'student' and r.class_code = p.class_code and r.student is null
+     and regexp_replace(r.name, '\s', '', 'g') = regexp_replace(p.name, '\s', '', 'g');
+end $$;
+
+-- 우리 조 (이름·순서·출석만, 학과는 주지 않음)
+create or replace function public.my_group() returns table(grp int, ord int, name text, student uuid, absent boolean)
+language sql stable security definer set search_path = public as $$
+  select r2.grp, r2.ord, r2.name, r2.student, r2.absent
+    from public.roster r1 join public.roster r2 on r2.class_code = r1.class_code and r2.grp = r1.grp
+   where r1.student = auth.uid()
+   order by r2.ord;
+$$;
+
+-- 내 검토 대상: 같은 조에서 화살표 방향 다음 사람(가입했고 결석이 아닌 사람), 끝이면 처음으로
+create or replace function public.my_review_target() returns uuid
+language plpgsql stable security definer set search_path = public as $$
+declare me public.roster%rowtype; t uuid;
+begin
+  select * into me from public.roster where student = auth.uid() limit 1;
+  if not found then return null; end if;
+  select student into t from public.roster
+   where class_code = me.class_code and grp = me.grp and student is not null and not absent and student <> me.student
+   order by (ord <= me.ord), ord limit 1;
+  return t;
+end $$;
+grant execute on function public.link_roster() to authenticated;
+grant execute on function public.my_group() to authenticated;
+grant execute on function public.my_review_target() to authenticated;
+notify pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------------
+-- 초고 전문 (2026-12-02 추가): 교수자가 올리고, 학생도 새 버전을 올릴 수 있음. 같은 분반 학생 모두 읽기 가능
+-- ---------------------------------------------------------------------
+create table if not exists public.drafts(
+  id uuid primary key default gen_random_uuid(),
+  class_code text not null references public.classes(code) on delete cascade,
+  owner_name text not null,
+  student uuid references public.profiles(id) on delete set null,
+  title text not null default '',
+  body text not null check (length(body) <= 200000),
+  chars int not null default 0,
+  file_name text not null default '',
+  uploaded_by uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+create index if not exists drafts_class_idx on public.drafts(class_code, created_at desc);
+grant select, insert, delete on public.drafts to authenticated;
+alter table public.drafts enable row level security;
+drop policy if exists df_sel on public.drafts;
+create policy df_sel on public.drafts for select to authenticated using (public.is_teacher() or class_code = public.my_class());
+drop policy if exists df_ins on public.drafts;
+create policy df_ins on public.drafts for insert to authenticated
+  with check (uploaded_by = auth.uid() and (public.is_teacher() or (student = auth.uid() and class_code = public.my_class())));
+drop policy if exists df_del on public.drafts;
+create policy df_del on public.drafts for delete to authenticated using (public.is_teacher() or uploaded_by = auth.uid());
+notify pgrst, 'reload schema';

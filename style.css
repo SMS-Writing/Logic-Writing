@@ -434,3 +434,29 @@ details.pacc>summary .pno{flex:none}
 .fs.newdot{position:relative}
 .fs.newdot::after{content:"";position:absolute;top:2px;right:8px;width:10px;height:10px;border-radius:50%;background:#e0402b;box-shadow:0 0 0 2px var(--card)}
 .fm-new{flex:none;font-size:12px;font-weight:800;color:#e0402b;background:#fdecea;border-radius:999px;padding:4px 9px}
+.rgrp{display:flex;gap:10px;align-items:stretch;border-top:1px solid var(--line);padding:10px 0}
+.rg-n{flex:none;width:44px;font-weight:900;font-size:18px;color:var(--accent);display:flex;align-items:center}
+.rg-m{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:1}
+.rmem{display:flex;flex-direction:column;gap:3px;border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--card);min-width:118px}
+.rmem b{font-size:14.5px}.rmem small{font-size:11.5px;color:var(--sub)}
+.rmem .rst{font-size:11.5px;font-weight:800;color:var(--ok)}
+.rmem.nolink .rst{color:var(--sub)}
+.rmem.abs{opacity:.55;border-style:dashed}.rmem.abs .rst{color:#d0533f}
+.rmem .rto{font-size:12px;font-weight:700;color:var(--accent)}
+.rmem .btn.s{min-height:30px;padding:2px 8px;font-size:12px;margin-top:2px}
+.rmem .rlink{min-height:30px;font-size:12px;padding:2px 6px}
+.rarr{color:var(--gold);font-weight:900;font-size:18px}
+details.dpanel>summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:44px}
+details.dpanel>summary::-webkit-details-marker{display:none}
+details.dpanel>summary::after{content:"▾";margin-left:auto;color:var(--sub)}
+details.dpanel[open]>summary::after{transform:rotate(180deg)}
+.dbody{font-family:'Noto Serif KR',serif;font-size:15.5px;line-height:1.95;max-height:70vh;overflow:auto;padding:6px 4px;border-top:1px solid var(--line);margin-top:8px}
+.dbody p{margin:0 0 12px;text-indent:0}
+.dpn{display:inline-grid;place-items:center;min-width:22px;height:22px;border-radius:6px;background:var(--accent-soft);color:var(--accent);font:700 12px Pretendard,sans-serif;margin-right:8px;vertical-align:2px}
+.dqrow{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:8px 0}
+.dqrow>div{flex:1;min-width:0}.dqrow select{width:150px}
+.dqrow.err b{color:#d0533f}
+.dlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:6px}
+.drow{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card)}
+.drow.none{background:var(--soft)}
+.drow .hint{font-size:12px;flex:1;text-align:right}

@@ -120,7 +120,8 @@ function seedDemo(kind){
    {id:'p3',owner:'u3',class_code:'WRITING-A',shared:false,status:'진행 중',data:thirdProject(),updated_at:T(23,5,0)}],
   comments:[], replies:[], feedback:[], reader:[], draft_reviews:[],
   student_info:[{id:'u1',dept:'국어국문학과',student_no:'2026130101'},{id:'u2',dept:'철학과',student_no:'2026130202'},{id:'u3',dept:'미디어학부',student_no:'2026130303'}],
-  peer_ratings:[], class_plan:[], peer_assign:[{reviewer:'u3',author:'u1',class_code:'WRITING-A'}], endorsements:[]};
+  peer_ratings:[], class_plan:[], peer_assign:[], endorsements:[],
+  roster:[{class_code:'WRITING-A',grp:1,ord:1,name:'이서연',dept:'국어국문학과',student:'u1',absent:false},{class_code:'WRITING-A',grp:1,ord:2,name:'김하늘',dept:'철학과',student:'u2',absent:false},{class_code:'WRITING-A',grp:1,ord:3,name:'박지훈',dept:'미디어학부',student:'u3',absent:false},{class_code:'WRITING-A',grp:2,ord:1,name:'정민재',dept:'경영학과',student:null,absent:false},{class_code:'WRITING-A',grp:2,ord:2,name:'한소율',dept:'사학과',student:null,absent:false}]};
  const full=kind==='full';
  const C=(id,p,author,quote,tag,body,at,resp)=>DB.comments.push({id,project:'p1',author,auto:false,p,quote,tag,body,resolved:false,resp:full?resp:null,created_at:at});
  C('c1',1,'t1','학습자는 결국 스스로 논증을 구성하는 능력을 잃게 될 것이다','논리 비약','‘반복되면’에서 ‘능력을 잃는다’까지 어떤 단계를 거치나요? 이 연결을 보여 줄 근거가 없으면 예측에 그칩니다.',T(24,5,40),{verdict:'수용',plan:'2단락의 ‘결국 잃게 될 것이다’를 지우고, AI가 초고를 쓸 때 연습되지 않는 활동(쟁점 좁히기, 약점 발견)을 구체적으로 제시한다.'});

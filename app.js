@@ -135,7 +135,7 @@ async function afterLogin(){
   if(!MYP)MYP=await q(db.from('projects').insert({owner:ME.id,class_code:ME.class_code,data:blankData(),shared:false,status:'진행 중'}).select().single());
   S=Object.assign(blankData(),MYP.data||{});if(!S.author)S.author=ME.name;
   MY=await loadCtx(MYP.id);await loadMyReviews();await loadDR();await loadInfo();await loadRatings();
-  await loadPlan(ME.class_code);await loadAssign();await loadEndorse();
+  await loadPlan(ME.class_code);await loadAssign();await loadEndorse();await loadRoster();await loadDrafts(ME.class_code);
   if(LIVE&&!INFO&&!INFO_MISSING){renderWho();renderNav();return showInfo(false)}
   const t=planStart();if(t!==null&&t!==S.step){await go(t);return}
  }
@@ -328,7 +328,8 @@ function renderNav(){
   $('#gprog').style.display='none';
   fl.innerHTML=`<div class="flowin"><div class="ph"><div class="ph-t"><b style="background:#1f4e9c"></b>교수자</div><div class="ph-s">
    <button class="fs wide ${UI.tpage==='dash'?'on':''}" onclick="tgo('dash')"><i>★</i><span>학생 현황</span></button>
-   <button class="fs wide ${UI.tpage==='plan'?'on':''}" onclick="tgo('plan')"><i>📌</i><span>오늘 활동·짝 배정</span></button>
+   <button class="fs wide ${UI.tpage==='drafts'?'on':''}" onclick="tgo('drafts')"><i>📄</i><span>초고 올리기</span></button>
+   <button class="fs wide ${UI.tpage==='plan'?'on':''}" onclick="tgo('plan')"><i>📌</i><span>오늘 활동·조 편성</span></button>
    <button class="fs wide ${UI.tpage==='classes'?'on':''}" onclick="tgo('classes')"><i>#</i><span>분반·참여 코드</span></button></div></div></div>`;
   return;
  }
@@ -358,7 +359,8 @@ async function go(n){
  S.step=n;UI.sel=null;UI.pending=null;UI.flowOpen=false;$('#selbtn').style.display='none';save();
  if(n===7){VIEW=null;PEERS=await q(db.from('projects').select('*').eq('shared',true).neq('owner',ME.id).order('updated_at',{ascending:false}));PEERS=PEERS.filter(p=>p.class_code===ME.class_code)}
  if(n>=8&&n<=11){MY=await loadCtx(MYP.id);await loadDR()}
- if(n===8)await loadCounts();
+ if(n===8){await loadCounts();await loadRoster()}
+ if(n===7||n===8||n===1)await loadDrafts(ME.class_code);
  render();window.scrollTo(0,0);
 }
 function head(i,concept,open){const s=STEPS[i],dn=stepDone(i);return `<section class="hero">${dn&&i>0?'<span class="ribbon">✓ 완료한 단계</span>':''}<div class="htext"><span class="hstep">${i?i+'단계 · '+s.g.replace(/^[ⅠⅡⅢⅣ]+\. /,''):'시작하기'}${s.core?' · 핵심 활동':''}</span>${s.give?'<span class="hstep hrole">✍️ 내가 동료를 검토하는 페이지</span>':s.recv?'<span class="hstep hrole">📥 내가 받은 검토를 보는 페이지</span>':''}<h2>${s.t}</h2><p class="lead">${s.goal}</p><p class="cheer">✦ ${CHEER[i]}</p></div><div class="hart">${ART.hero(i)}</div></section>${concept?`<details class="concept" ${open&&!seenConcept(i)&&!isPhone()?'open':''}><summary>개념 익히기</summary>${concept}</details>`:''}`}
@@ -408,7 +410,7 @@ function step1(){
   <textarea id="body" class="t body" placeholder="여기에 글을 쓰세요. 한 단락이 끝나면 줄을 바꿉니다.">${esc(txt)}</textarea>
   <div class="row" style="margin-top:8px"><button class="btn p" onclick="applyText($('#body').value)">본문 저장 · 단락 나누기</button><span class="hint">현재 ${S.paras.length}개 단락</span></div>
   <div class="notice i">🔒 본문은 <b>AI에게 전송되지 않습니다.</b> 동료 검토에 공개하기 전까지는 교수자만 볼 수 있습니다.</div>
- </div>`+nextBtn(1);
+ </div>`+myDraftCard()+nextBtn(1);
 }
 function applyText(txt){
  const lines=txt.split(/\n+/).map(s=>s.trim()).filter(Boolean);
@@ -416,6 +418,34 @@ function applyText(txt){
  save();render();toast(`${lines.length}개 단락으로 나누었습니다.`);
 }
 async function upload(f){if(!f)return;try{let t;if(/\.docx$/i.test(f.name))t=await readDocx(f);else t=await f.text();if(!S.title)S.title=f.name.replace(/\.[^.]+$/,'');applyText(t)}catch(e){toast('파일을 읽지 못했습니다: '+e.message)}}
+async function zipEntries(file,want){
+ const u=new Uint8Array(await file.arrayBuffer()),dv=new DataView(u.buffer),out={};
+ let e=-1;for(let i=u.length-22;i>=0;i--){if(dv.getUint32(i,true)===0x06054b50){e=i;break}}
+ if(e<0)throw new Error('압축 형식(docx·hwpx)이 아닙니다');
+ const n=dv.getUint16(e+10,true);let o=dv.getUint32(e+16,true);
+ for(let k=0;k<n;k++){
+  const m=dv.getUint16(o+10,true),cs=dv.getUint32(o+20,true),nl=dv.getUint16(o+28,true),xl=dv.getUint16(o+30,true),cl=dv.getUint16(o+32,true),lo=dv.getUint32(o+42,true);
+  const name=new TextDecoder().decode(u.slice(o+46,o+46+nl));
+  if(want(name)){const ds=lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true),raw=u.slice(ds,ds+cs);
+   out[name]=m===0?new TextDecoder().decode(raw):await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()}
+  o+=46+nl+xl+cl;
+ }
+ return out;
+}
+async function readAnyFile(f){
+ if(/\.hwp$/i.test(f.name))throw new Error('한글(.hwp) 파일은 읽을 수 없습니다. 한글에서 ‘다른 이름으로 저장’ → .hwpx 또는 .docx로 저장해 올려 주세요.');
+ if(/\.pdf$/i.test(f.name))throw new Error('PDF는 읽을 수 없습니다. .docx나 .hwpx로 올려 주세요.');
+ if(/\.hwpx$/i.test(f.name)){const z=await zipEntries(f,n=>/^Contents\/section\d+\.xml$/.test(n));const keys=Object.keys(z).sort((a,b)=>parseInt(a.match(/\d+/))-parseInt(b.match(/\d+/)));if(!keys.length)throw new Error('한글 본문을 찾지 못했습니다');
+  const own=(t,p)=>{let a=t.parentNode;while(a&&a.localName!=='p')a=a.parentNode;return a===p};
+  return keys.map(k=>{const d=new DOMParser().parseFromString(z[k],'application/xml');return [...d.getElementsByTagNameNS('*','p')].map(p=>[...p.getElementsByTagNameNS('*','t')].filter(t=>own(t,p)).map(t=>t.textContent).join('')).filter(x=>x.trim()).join('\n')}).join('\n')}
+ if(/\.docx$/i.test(f.name)){const z=await zipEntries(f,n=>n==='word/document.xml'||n==='word/footnotes.xml'),W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  if(!z['word/document.xml'])throw new Error('본문을 찾지 못했습니다');
+  const ptext=xml=>{const d=new DOMParser().parseFromString(xml,'application/xml');return [...d.getElementsByTagNameNS(W,'p')].map(p=>[...p.getElementsByTagNameNS(W,'t')].map(t=>t.textContent).join('')).filter(x=>x.trim())};
+  let t=ptext(z['word/document.xml']).join('\n');
+  if(z['word/footnotes.xml']){const fn=ptext(z['word/footnotes.xml']);if(fn.length)t+='\n[각주]\n'+fn.map((x,i)=>(i+1)+') '+x).join('\n')}
+  return t}
+ return await f.text();
+}
 async function readDocx(file){
  const u=new Uint8Array(await file.arrayBuffer()),dv=new DataView(u.buffer);
  let e=-1;for(let i=u.length-22;i>=0;i--){if(dv.getUint32(i,true)===0x06054b50){e=i;break}}
@@ -767,12 +797,15 @@ function step7(){
  <label class="toggle"><input type="checkbox" ${MYP.shared?'checked':''} onchange="setShared(this.checked)"> <span><b>내 요약문(중심 주장과 단락 요지)을 같은 분반 동료에게 공개</b><br><span class="hint">공개해야 동료가 내 요약문에 메모를 남길 수 있습니다. 동료 화면에는 요약문만 보입니다.</span></span></label>
  <div class="notice i">이 페이지는 <b>내가 동료의 요약문을 검토</b>하는 곳입니다. 내 요약문에 달린 메모는 <b>9단계 ‘받은 의견에 답하기’</b>에서 봅니다.</div>`;
  if(!VIEW){
-  return top+`<h3>메모할 수 있는 동료의 요약문 (${PEERS.length})</h3>
-  ${PEERS.length?PEERS.map(p=>`<div class="peercard"><div class="row" style="justify-content:space-between"><span class="hint">${esc(nameOf(p.owner))}</span>${MYREV.cm.has(p.id)?'<span class="lv h">메모 남김</span>':''}</div>
+  const mates=GROUP?GROUP.map(g=>g.student).filter(Boolean):null,mine=mates?PEERS.filter(p=>mates.includes(p.owner)):PEERS,L=(mates&&!UI.peerAll)?mine:PEERS;
+  const notYet=GROUP?GROUP.filter(g=>g.student!==ME.id&&!(g.student&&PEERS.some(p=>p.owner===g.student))):[];
+  return top+(GROUP?`<div class="tabs" style="margin-bottom:10px"><button class="${!UI.peerAll?'on':''}" onclick="UI.peerAll=false;render()">👥 우리 조 (${GROUP[0].grp}조)</button><button class="${UI.peerAll?'on':''}" onclick="UI.peerAll=true;render()">분반 전체</button></div>
+  ${!UI.peerAll&&notYet.length?`<p class="hint">아직 요약문을 공개하지 않은 조원: ${notYet.map(g=>esc(g.name)+(g.absent?'(결석)':'')).join(', ')}</p>`:''}`:'')+`<h3>메모할 수 있는 동료의 요약문 (${L.length})</h3>
+  ${L.length?L.map(p=>`<div class="peercard"><div class="row" style="justify-content:space-between"><span class="hint">${esc(nameOf(p.owner))}</span>${MYREV.cm.has(p.id)?'<span class="lv h">메모 남김</span>':''}</div>
    <h3>${esc(p.data.title||'제목 없음')}</h3><p class="hint" style="margin:4px 0 10px">중심 주장: ${esc(p.data.thesis||'(미입력)')}</p>
    <button class="btn p" onclick="openPeer('${p.id}')">요약문 보고 메모하기</button></div>`).join(''):'<div class="notice w">아직 공개된 동료의 요약문이 없습니다. 동료가 공개하면 이곳에 나타납니다.</div>'}`+nextBtn(7);
  }
- return top+`<button class="back" onclick="VIEW=null;CUR=null;render()">← 동료 요약문 목록</button>`+sumReview(VIEW)+nextBtn(7);
+ return top+`<button class="back" onclick="VIEW=null;CUR=null;render()">← 동료 요약문 목록</button>`+sumReview(VIEW)+draftPanel(VIEW.project.owner,false)+nextBtn(7);
 }
 function sumMemoList(ctx,p){
  return ctx.comments.filter(c=>isSum(c)&&c.p===p).map(c=>{const col=tagColor(c.tag);return `<div class="smemo" style="border-left-color:${col}"><span class="badge" style="background:${col}1f;color:${col}">${esc(c.tag)}</span> ${esc(c.body)} <span class="hint">· ${esc(nameOf(c.author))}</span>${ME.role==='teacher'?'':endBadge('memo',c.id)}${c.author===ME.id||ME.role==='teacher'?` <button class="xbtn" onclick="delComment('${c.id}')" title="삭제">✕</button>`:''}</div>`}).join('');
@@ -926,9 +959,11 @@ function drGive(){
  const mine=MYDR.given[0];
  if(!mine){
   const mates=Object.values(PEOPLE).filter(p=>p.role==='student'&&p.class_code===ME.class_code&&p.id!==ME.id).sort((a,b)=>(DRCOUNT[a.id]||0)-(DRCOUNT[b.id]||0)||a.name.localeCompare(b.name));
-  const asg=ASSIGN&&PEOPLE[ASSIGN.author];
-  if(asg&&!UI.pickOther)return `<div class="card"><h3>📌 교수자가 배정한 검토 대상</h3><p style="font-size:18px;margin:6px 0 10px"><b>${esc(asg.name)}</b></p>
-   <p class="hint">LMS 토론 게시판에서 ${esc(asg.name)}의 초고 전체를 열어 두고 시작하세요.</p>
+  const asg=PEOPLE[targetId()];
+  if(GROUP&&!asg&&!UI.pickOther)return `<div class="card"><h3>📌 내 검토 대상</h3><div class="notice w">같은 조에서 아직 가입한 다른 조원이 없습니다. 조원이 가입하면 자동으로 정해집니다. 잠시 뒤 다시 들어오거나 교수자에게 알려 주세요.</div><button class="btn s" onclick="go(8)">↻ 다시 확인</button> <button class="btn s" onclick="UI.pickOther=true;render()">직접 고르기</button></div>`;
+  if(asg&&!UI.pickOther)return `<div class="card"><h3>📌 ${ASSIGN?'교수자가 배정한 검토 대상':`내 검토 대상 · ${GROUP?GROUP[0].grp+'조 ':''}화살표 다음 사람`}</h3><p style="font-size:18px;margin:6px 0 10px"><b>${esc(asg.name)}</b></p>
+   ${!ASSIGN&&GROUP?`<p class="hint">조 순서: ${GROUP.map(g=>g.student===ME.id?`<b>${esc(g.name)}(나)</b>`:g.student===asg.id?`<b style="color:var(--accent)">${esc(g.name)}</b>`:esc(g.name)+(g.absent||!g.student?'(빠짐)':'')).join(' → ')} → 처음으로<br>다음 사람이 결석이면 그다음 사람의 글을 검토합니다.</p>`:''}
+   <p class="hint">${draftsOf(asg.id).length?`시작하면 아래에 ${esc(asg.name)}의 <b>초고 전문</b>이 열립니다. 끝까지 읽고 검토하세요.`:`${esc(asg.name)}의 초고가 아직 홈페이지에 없습니다. LMS 토론 게시판에서 열어 두고 시작하세요.`}</p>
    <div class="row" style="margin-top:10px"><button class="btn p" onclick="startDR('${asg.id}')">${esc(asg.name)}의 초고 검토 시작</button><button class="btn s" onclick="UI.pickOther=true;render()">다른 동료 고르기</button></div></div>`;
   return `<div class="card"><h3>검토할 동료 고르기</h3>
   <p class="hint">LMS 토론 게시판에서 초고를 읽을 동료 <b>1명</b>을 고르세요. 교수자가 짝을 정해 주었다면 그 동료를 고릅니다. 아직 검토를 받지 못한 동료(<b>0명</b>)를 먼저 골라 주세요.</p>
@@ -939,8 +974,9 @@ function drGive(){
  const qHTML=([id,qq])=>{const x=a[id]||{};return `<div class="pt" style="background:#fff"><div style="font-weight:600;font-size:14px">${qq}</div>
   <div class="judge">${RATE.map(([v,l])=>`<label><input type="radio" name="dr_${id}" ${x.r===v?'checked':''} onchange="setDrAns('${id}','r','${v}')"> ${l}</label>`).join('')}</div>
   ${x.r==='fix'?`<textarea class="t" rows="2" placeholder="어느 단락·문장에서 무엇이 문제인가? (10자 이상)" oninput="setDrAns('${id}','n',this.value)" ${NP}>${esc(x.n||'')}</textarea>`:''}</div>`};
- return `${ASSIGN&&ASSIGN.author!==mine.author&&PEOPLE[ASSIGN.author]?`<div class="notice w">교수자가 배정한 검토 대상은 <b>${esc(nameOf(ASSIGN.author))}</b>입니다. 지금은 ${esc(nameOf(mine.author))}를 검토하고 있습니다. 바꾸려면 ‘대상 바꾸기’를 누르세요.</div>`:''}${endBadge('draft',mine.id)}<div class="toggle" style="justify-content:space-between"><span><b>검토 대상: ${esc(nameOf(mine.author))}</b><br><span class="hint">LMS 토론 게시판에서 ${esc(nameOf(mine.author))}의 초고 전체를 열어 두고, 끝까지 읽은 뒤 작성하세요.</span></span><span>${sub?'<span class="lv h">제출함</span>':''} <button class="btn s" onclick="resetDR()">대상 바꾸기</button></span></div>
+ return `${targetId()&&targetId()!==mine.author&&PEOPLE[targetId()]?`<div class="notice w">${ASSIGN?'교수자가 배정한':'조 순서상'} 검토 대상은 <b>${esc(nameOf(targetId()))}</b>입니다. 지금은 ${esc(nameOf(mine.author))}를 검토하고 있습니다. 바꾸려면 ‘대상 바꾸기’를 누르세요.</div>`:''}${endBadge('draft',mine.id)}<div class="toggle" style="justify-content:space-between"><span><b>검토 대상: ${esc(nameOf(mine.author))}</b><br><span class="hint">LMS 토론 게시판에서 ${esc(nameOf(mine.author))}의 초고 전체를 열어 두고, 끝까지 읽은 뒤 작성하세요.</span></span><span>${sub?'<span class="lv h">제출함</span>':''} <button class="btn s" onclick="resetDR()">대상 바꾸기</button></span></div>
  <div class="stats"><div class="stat"><b>${done}/${qs.length}</b>점검 질문</div><div class="stat"><b>${mc}</b>상세 메모</div>${AREAS.filter(x=>x.memo).map(x=>`<div class="stat"><b>${drMemos(mine,x.k).length}</b>${x.t} 메모</div>`).join('')}<span class="hint">입력하면 자동 저장됩니다</span></div>
+ ${draftPanel(mine.author,true)}
  ${AREAS.map((ar,ai)=>{const aq=ar.qs.filter(([id])=>a[id]&&a[id].r).length,am=drMemos(mine,ar.k).length,ad=len(sm[ar.k])>=15,aok=aq===ar.qs.length&&(!ar.memo||am>0)&&ad;
   const first=AREAS.findIndex(x=>!(x.qs.every(([id])=>a[id]&&a[id].r)&&(!x.memo||drMemos(mine,x.k).length>0)&&len(sm[x.k])>=15));
   return `<details class="card area area-${ar.k} pacc" ${accOpen('a8',ai,first)?'open':''} ontoggle="UI.a8=UI.a8||{};UI.a8[${ai}]=this.open"><summary><span class="pacc-t"><b>${ar.t}</b> <span class="hint" style="font-weight:600">${ar.d}</span></span><em class="${aok?'ok':''}">${aok?'✓ 완료':`질문 ${aq}/${ar.qs.length} · 메모 ${am}`}</em></summary>
@@ -1075,7 +1111,86 @@ async function loadTeacher(){
  const [pl,as,en]=await Promise.all([db.from('class_plan').select('*'),db.from('peer_assign').select('*'),db.from('endorsements').select('*')]);
  TD.planMissing=!!pl.error;PLANS={};(pl.data||[]).forEach(x=>PLANS[x.code]={steps:x.steps||[],note:x.note||''});
  TD.assign=as.error?null:(as.data||[]);TD.endorse=en.error?null:(en.data||[]);
+ const ro=await db.from('roster').select('*');TD.roster=ro.error?null:(ro.data||[]);
+ const df=await db.from('drafts').select('id,class_code,owner_name,student,title,file_name,chars,uploaded_by,created_at').order('created_at',{ascending:false});TD.drafts=df.error?null:(df.data||[]);
 }
+/* ===== 초고 전문 ===== */
+const nm=x=>String(x||'').replace(/\s/g,'');
+let DRAFTS=[],DRAFTS_MISSING=false;const DBODY={};
+async function loadDrafts(code){const r=await db.from('drafts').select('id,class_code,owner_name,student,title,file_name,chars,uploaded_by,created_at').eq('class_code',code).order('created_at',{ascending:false});
+ if(r.error){DRAFTS_MISSING=true;DRAFTS=[];return}DRAFTS=r.data||[]}
+function draftsOf(uid,list){const p=PEOPLE[uid];if(!p)return [];return (list||DRAFTS).filter(d=>d.class_code===p.class_code&&(d.student===uid||(!d.student&&nm(d.owner_name)===nm(p.name)))).sort((a,b)=>a.created_at<b.created_at?1:-1)}
+async function draftBody(id){if(DBODY[id]!==undefined)return DBODY[id];const r=await db.from('drafts').select('body').eq('id',id).single();DBODY[id]=r.error?'(불러오지 못했습니다: '+r.error.message+')':r.data.body;return DBODY[id]}
+const upBy=d=>upLabel(d)==='교수자'?'교수자가':'본인이';
+const upLabel=d=>PEOPLE[d.uploaded_by]&&PEOPLE[d.uploaded_by].role==='teacher'?'교수자':'본인';
+function draftPanel(uid,open){
+ if(DRAFTS_MISSING)return '';const L=draftsOf(uid);const who=esc(nameOf(uid));
+ if(!L.length)return `<div class="notice w">📄 ${who}의 초고 전문이 아직 홈페이지에 없습니다. LMS 토론 게시판에서 읽어 주세요.</div>`;
+ const sel=UI['dv_'+uid]||L[0].id,d=L.find(x=>x.id===sel)||L[0];
+ return `<details class="card dpanel" ${open?'open':''} ontoggle="if(this.open)showDraft('${uid}')"><summary>📄 <b>${who}의 초고 전문</b><span class="hint">${fmt(d.created_at)} · ${upBy(d)} 올림 · ${(d.chars||0).toLocaleString()}자${L.length>1?` · 버전 ${L.length}개`:''}</span></summary>
+  ${L.length>1?`<div class="row" style="margin:6px 0"><select class="t" style="width:auto" onchange="UI['dv_${uid}']=this.value;render()">${L.map((x,i)=>`<option value="${x.id}" ${x.id===d.id?'selected':''}>${i===0?'최근 · ':''}${fmt(x.created_at)} · ${upLabel(x)}${x.file_name?' · '+esc(x.file_name):''}</option>`).join('')}</select></div>`:''}
+  <div class="dbody" id="db_${uid}" data-id="${d.id}">${DBODY[d.id]!==undefined?fmtDraft(DBODY[d.id]):'<p class="hint">불러오는 중…</p>'}</div></details>`}
+function fmtDraft(t){let n=0;return String(t).split(/\n+/).filter(x=>x.trim()).map(x=>x.trim()==='[각주]'?'<h4 style="margin:14px 0 4px">각주</h4>':`<p><span class="dpn">${++n}</span>${esc(x)}</p>`).join('')}
+async function showDraft(uid){const el=$('#db_'+uid);if(!el)return;const id=el.dataset.id;const t=await draftBody(id);const el2=$('#db_'+uid);if(el2&&el2.dataset.id===id)el2.innerHTML=fmtDraft(t)}
+function afterDraftRender(){document.querySelectorAll('details.dpanel[open] .dbody').forEach(el=>{const uid=el.id.slice(3);if(DBODY[el.dataset.id]===undefined)showDraft(uid)})}
+/* 교수자: 초고 올리기 */
+function draftNames(code){const ro=(TD.roster||[]).filter(r=>r.class_code===code).sort((a,b)=>a.grp-b.grp||a.ord-b.ord);
+ if(ro.length)return ro.map(r=>({name:r.name,student:r.student,grp:r.grp}));
+ return Object.values(PEOPLE).filter(p=>p.role==='student'&&p.class_code===code).sort((a,b)=>a.name.localeCompare(b.name)).map(p=>({name:p.name,student:p.id,grp:null}))}
+function draftsPage(){
+ const cs=CLASSES.filter(c=>c.code),code=UI.dclass||(cs[0]&&cs[0].code)||'';UI.dclass=code;
+ if(TD.drafts===null)return heroT('초고 올리기','학생들의 초고 파일을 올려 홈페이지에서 읽게 합니다.')+'<div class="notice w">이 기능을 쓰려면 Supabase에서 추가 SQL을 실행해야 합니다.</div>';
+ const names=draftNames(code),Q=UI.dq||[];
+ return heroT('초고 올리기','학생들의 초고 파일을 한꺼번에 올립니다. 같은 분반 학생 모두가 읽을 수 있고, 학생이 새 파일을 올리면 그것이 맨 위에 보입니다.')+`
+ <div class="card"><h3>1. 분반 고르기</h3><select class="t" style="width:auto" onchange="UI.dclass=this.value;UI.dq=[];render()">${cs.map(c=>`<option value="${esc(c.code)}" ${c.code===code?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
+ <div class="card"><h3>2. 파일 고르기 (여러 개 한꺼번에)</h3>
+  <p class="hint"><b>.docx · .hwpx · .txt</b> 파일을 올릴 수 있습니다. 파일 이름에 <b>학생 이름</b>이 들어 있으면 자동으로 짝지어집니다 (예: <code>3조_최수빈_초고.docx</code>). 한글 .hwp와 PDF는 읽을 수 없으니 .hwpx나 .docx로 저장해 주세요. Word 각주는 글 끝에 ‘각주’로 붙습니다.</p>
+  <label class="btn p">📂 파일 선택<input type="file" multiple accept=".docx,.hwpx,.txt,.md,.hwp,.pdf" hidden onchange="dqAdd(this.files)"></label></div>
+ ${Q.length?`<div class="card"><h3>3. 확인하고 올리기 (${Q.length}개)</h3><p class="hint">짝이 맞지 않으면 오른쪽에서 학생을 고르세요. 읽지 못한 파일은 빨간색으로 표시됩니다.</p>
+  ${Q.map((x,i)=>`<div class="dqrow ${x.err?'err':''}"><div><b>${esc(x.file)}</b><div class="hint">${x.err?esc(x.err):`${x.text.length.toLocaleString()}자 · 첫 줄: ${esc(cut(x.text.split('\n')[0],50))}`}</div></div>
+   ${x.err?'':`<select class="t" onchange="UI.dq[${i}].name=this.value;render()"><option value="">학생 선택</option>${names.map(n=>`<option ${x.name===n.name?'selected':''}>${esc(n.name)}</option>`).join('')}</select>`}<button class="xbtn" onclick="UI.dq.splice(${i},1);render()">✕</button></div>`).join('')}
+  <div class="row" style="margin-top:12px"><button class="btn p" onclick="dqUpload()">⬆ ${Q.filter(x=>!x.err&&x.name).length}개 올리기</button><button class="btn" onclick="UI.dq=[];render()">취소</button></div></div>`:''}
+ <div class="card"><h3>올린 초고 현황 (${names.filter(n=>draftsOf2(code,n).length).length}/${names.length}명)</h3>
+  <div class="dlist">${names.map(n=>{const L=draftsOf2(code,n);return `<div class="drow ${L.length?'':'none'}"><span>${n.grp?`<span class="pill">${n.grp}조</span> `:''}<b>${esc(n.name)}</b></span><span class="hint">${L.length?`${fmt(L[0].created_at)} · ${L[0].uploaded_by&&PEOPLE[L[0].uploaded_by]&&PEOPLE[L[0].uploaded_by].role==='teacher'?'교수자':'본인'} · ${(L[0].chars||0).toLocaleString()}자${L.length>1?` · ${L.length}개`:''}`:'아직 없음'}</span>${L.length?`<span><button class="btn s" onclick="tViewDraft('${L[0].id}','${esc(n.name)}')">보기</button> <button class="btn s" onclick="delDraft('${L[0].id}')">최근 것 삭제</button></span>`:'<span></span>'}</div>`}).join('')}</div></div>
+ <div id="tdview"></div>`;
+}
+function draftsOf2(code,n){return (TD.drafts||[]).filter(d=>d.class_code===code&&((n.student&&d.student===n.student)||nm(d.owner_name)===nm(n.name)))}
+async function dqAdd(files){const code=UI.dclass,names=draftNames(code).map(n=>n.name).sort((a,b)=>b.length-a.length);UI.dq=UI.dq||[];
+ for(const f of files){let text='',err='';try{text=(await readAnyFile(f)).trim();if(!text)err='내용이 비어 있습니다'}catch(e){err=e.message}
+  const base=nm(f.name),name=names.find(n=>base.includes(nm(n)))||'';UI.dq.push({file:f.name,text,err,name})}
+ render()}
+async function dqUpload(){const code=UI.dclass,names=draftNames(code),ok=UI.dq.filter(x=>!x.err&&x.name);if(!ok.length)return toast('올릴 파일이 없습니다. 학생을 골라 주세요.');
+ const rows=ok.map(x=>{const n=names.find(y=>y.name===x.name);const first=x.text.split('\n')[0].trim();return {class_code:code,owner_name:x.name,student:(n&&n.student)||null,title:first.length<=80?first:x.file.replace(/\.[^.]+$/,''),body:x.text,chars:x.text.length,file_name:x.file,uploaded_by:ME.id}});
+ const r=await db.from('drafts').insert(rows);if(r.error)return toast('올리기 실패: '+r.error.message);
+ UI.dq=[];await loadTeacher();toast(rows.length+'개를 올렸습니다.');render()}
+async function delDraft(id){if(!confirm('이 초고 파일을 지울까요?'))return;const r=await db.from('drafts').delete().eq('id',id);if(r.error)return toast('삭제 실패: '+r.error.message);await loadTeacher();render()}
+async function tViewDraft(id,name){const t=await draftBody(id);$('#tdview').innerHTML=`<div class="card"><h3>📄 ${name}의 초고</h3><div class="dbody">${fmtDraft(t)}</div></div>`;$('#tdview').scrollIntoView({behavior:'smooth'})}
+/* 학생: 새 초고 올리기 (1단계) */
+function myDraftCard(){if(DRAFTS_MISSING)return '';const L=draftsOf(ME.id);
+ return `<div class="card"><h3>📄 동료가 읽을 초고 전문</h3><p class="hint">같은 분반 학생들이 7·8단계에서 읽는 원문입니다. ${L.length?`지금 맨 위에 보이는 것: <b>${fmt(L[0].created_at)} · ${upBy(L[0])} 올림 · ${(L[0].chars||0).toLocaleString()}자</b>`:'아직 올라온 초고가 없습니다.'} 고친 초고를 새로 올리면 그것이 맨 위에 보입니다.</p>
+ <label class="btn">⬆ 새 초고 올리기 (.docx · .hwpx · .txt)<input type="file" accept=".docx,.hwpx,.txt,.md,.hwp,.pdf" hidden onchange="myDraftUp(this.files[0])"></label></div>`}
+async function myDraftUp(f){if(!f)return;let text;try{text=(await readAnyFile(f)).trim()}catch(e){return toast(e.message)}if(!text)return toast('내용이 비어 있습니다.');
+ const first=text.split('\n')[0].trim();const r=await db.from('drafts').insert({class_code:ME.class_code,owner_name:ME.name,student:ME.id,title:first.length<=80?first:f.name,body:text,chars:text.length,file_name:f.name,uploaded_by:ME.id});
+ if(r.error)return toast('올리기 실패: '+r.error.message);await loadDrafts(ME.class_code);toast('새 초고를 올렸습니다. 동료에게 이 파일이 먼저 보입니다.');render()}
+/* ===== 조 편성 보드 (교수자) ===== */
+function rosterCard(c){
+ const rows=TD.roster.filter(r=>r.class_code===c.code),grps=[...new Set(rows.map(r=>r.grp))].sort((a,b)=>a-b);
+ const linked=new Set(rows.map(r=>r.student).filter(Boolean));
+ const free=Object.values(PEOPLE).filter(p=>p.role==='student'&&p.class_code===c.code&&!linked.has(p.id));
+ const manual=(TD.assign||[]).filter(a=>a.class_code===c.code);
+ return `<div class="card"><h3>${esc(c.name)} · 조 편성과 지정 동료</h3>
+ <p class="hint">조원끼리는 6단락 요약문을 다 같이 검토하고(7단계), 원문 전체는 <b>화살표 방향 다음 사람</b>의 글을 읽고 피드백합니다(8단계). 조의 마지막 사람은 첫 사람의 글을 맡습니다. <b>결석</b>을 누르면 그 학생을 맡은 사람의 대상이 자동으로 그다음 사람으로 바뀝니다. 가입하지 않은 학생도 빠진 것으로 칩니다.</p>
+ ${free.length?`<div class="notice w">명단과 이름이 달라 연결되지 않은 가입자: ${free.map(p=>esc(p.name)).join(', ')} → 아래 해당 칸의 ‘계정 연결’에서 골라 주세요.</div>`:''}
+ ${manual.length?`<div class="notice i">수동 배정 ${manual.length}건이 있어 조 순서보다 우선합니다. <button class="btn s" onclick="asClear('${c.code}')">수동 배정 지우기</button></div>`:''}
+ ${grps.map(g=>{const G=rows.filter(r=>r.grp===g).sort((a,b)=>a.ord-b.ord);
+  return `<div class="rgrp"><div class="rg-n">${g}조</div><div class="rg-m">${G.map((r,k)=>{const t=r.student?rosterCompute(rows,r.student).target:null;
+   return `${k?'<span class="rarr">→</span>':''}<div class="rmem ${r.absent?'abs':''} ${r.student?'':'nolink'}"><b>${esc(r.name)}</b><small>${esc(r.dept)}</small>
+    <span class="rst">${r.absent?'결석':r.student?'✓ 가입':'미가입'}</span>
+    ${r.student?`<span class="rto">→ ${t?esc(nameOf(t)):'대상 없음'}</span>`:free.length?`<select class="t rlink" onchange="rosterLink('${c.code}',${g},${r.ord},this.value)"><option value="">계정 연결</option>${free.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>`:''}
+    <button class="btn s" onclick="rosterAbsent('${c.code}',${g},${r.ord},${!r.absent})">${r.absent?'출석으로':'결석'}</button></div>`}).join('')}<span class="rarr">↩</span></div></div>`}).join('')}</div>`;
+}
+async function rosterAbsent(code,g,o,v){const r=await db.from('roster').update({absent:v}).eq('class_code',code).eq('grp',g).eq('ord',o);if(r.error)return toast('저장 실패: '+r.error.message);await loadTeacher();render()}
+async function rosterLink(code,g,o,uid){if(!uid)return;const r=await db.from('roster').update({student:uid}).eq('class_code',code).eq('grp',g).eq('ord',o);if(r.error)return toast('저장 실패: '+r.error.message);await loadTeacher();render()}
 /* ===== 8단계 짝 배정 (교수자) ===== */
 function assignCard(c){
  if(TD.assign===null)return '<div class="card"><h3>'+esc(c.name)+' · 8단계 짝 배정</h3><div class="notice w">짝 배정을 쓰려면 Supabase에서 추가 SQL을 실행해야 합니다.</div></div>';
@@ -1114,6 +1229,18 @@ async function endorseToggle(kind,target,reviewer){
  if(isEndorsed(kind,target))await db.from('endorsements').delete().eq('kind',kind).eq('target',String(target));
  else{const r=await db.from('endorsements').insert({teacher:ME.id,reviewer,kind,target:String(target)});if(r.error)return toast('저장 실패: '+r.error.message)}
  const en=await db.from('endorsements').select('*');TD.endorse=en.data||[];render()}
+/* ===== 조 편성 (화살표 순서 지정 동료) ===== */
+let GROUP=null,RTARGET=null;
+function rosterCompute(rows,uid){const me=rows.find(r=>r.student===uid);if(!me)return {group:null,target:null};
+ const g=rows.filter(r=>r.class_code===me.class_code&&r.grp===me.grp).sort((a,b)=>a.ord-b.ord);
+ const c=g.filter(r=>r.student&&!r.absent&&r.student!==uid).sort((a,b)=>((a.ord<=me.ord)-(b.ord<=me.ord))||a.ord-b.ord);
+ return {group:g.map(r=>({grp:r.grp,ord:r.ord,name:r.name,student:r.student,absent:r.absent})),target:c.length?c[0].student:null}}
+async function loadRoster(){GROUP=null;RTARGET=null;
+ if(LIVE){await db.rpc('link_roster');const g=await db.rpc('my_group');if(g.error||!g.data||!g.data.length)return;GROUP=g.data;const t=await db.rpc('my_review_target');RTARGET=t.error?null:t.data;return}
+ const rows=await q(db.from('roster').select('*'));if(!rows.length)return;
+ if(!rows.some(r=>r.student===ME.id)){const r=rows.find(r=>r.class_code===ME.class_code&&!r.student&&r.name.replace(/\s/g,'')===ME.name.replace(/\s/g,''));if(r){r.student=ME.id;await db.from('roster').update({student:ME.id}).eq('class_code',r.class_code).eq('grp',r.grp).eq('ord',r.ord)}}
+ const x=rosterCompute(rows,ME.id);GROUP=x.group;RTARGET=x.target}
+const targetId=()=>(ASSIGN&&ASSIGN.author)||RTARGET;
 /* 학생 쪽: 배정·추천 불러오기 */
 let ASSIGN=null,ENDORSE=new Set();
 async function loadAssign(){const r=await db.from('peer_assign').select('*').eq('reviewer',ME.id).maybeSingle();ASSIGN=r.error?null:r.data}
@@ -1131,7 +1258,7 @@ function planPage(){
   <div class="row" style="gap:6px;flex-wrap:wrap">${PRESETS.map(([t,ids],k)=>`<button class="btn s" onclick="planAdd('${c.code}',${k})">＋ ${t} (${ids.join('·')})</button>`).join('')}</div>
   <label class="f">한 줄 안내 (선택)</label><input class="t" maxlength="80" value="${esc(note)}" placeholder="예: 10분 안에 1·2단계, AI 피드백 마친 사람부터 동료 피드백" oninput="planNote('${c.code}',this.value)">
   <div class="row" style="margin-top:10px"><button class="btn p" onclick="planSave('${c.code}')">저장</button><button class="btn" onclick="planClear('${c.code}')">비우기</button>${ed?'<span class="hint">저장하지 않은 변경이 있습니다.</span>':''}</div></div>
-  ${assignCard(c)}`}).join('');
+  ${(TD.roster||[]).some(r=>r.class_code===c.code)?rosterCard(c):assignCard(c)}`}).join('');
 }
 function planE(code){UI.planEdit=UI.planEdit||{};if(!UI.planEdit[code]){const c=PLANS[code]||{steps:[],note:''};UI.planEdit[code]={steps:[...c.steps],note:c.note}}return UI.planEdit[code]}
 function planAdd(code,k){const e=planE(code);PRESETS[k][1].forEach(i=>{if(!e.steps.includes(i))e.steps.push(i)});render()}
@@ -1155,8 +1282,9 @@ function studentRows(){
   const pl=PLANS[st.class_code]||{steps:[]},gp=D?D.paras.filter(p=>gistState(p).ok).length:0,gn=D?D.paras.length:0;
   const drStarted=(TD.dr||[]).some(r=>r.reviewer===st.id),asg=(TD.assign||[]).find(a=>a.reviewer===st.id);
   const flags=[];if(!D||!gn)flags.push('nobody');else if(gp<gn)flags.push('gist');
-  if(D&&gn&&!(pr&&pr.shared))flags.push('share');if(!drStarted&&!asg)flags.push('noreview');
+  if(D&&gn&&!(pr&&pr.shared))flags.push('share');const rt=TD.roster&&TD.roster.some(x=>x.student===st.id)?rosterCompute(TD.roster,st.id).target:null;if(!drStarted&&!asg&&!rt)flags.push('noreview');
   if(!(TD.info[st.id]))flags.push('info');
+  if((TD.roster||[]).some(x=>x.class_code===st.class_code)&&!(TD.roster||[]).some(x=>x.student===st.id))flags.push('roster');
   return {st,pr,D,f,flags,plan:pl.steps.length?`${pl.steps.filter(i=>f[i]).length}/${pl.steps.length}`:'',pct:pctOf(f),cur:nx<0?'완료':nx+'. '+STEPS[nx].t,gist:D?`${D.paras.filter(p=>gistState(p).ok).length}/${D.paras.length}`:'-',ai:`${pts.filter(p=>p.verdict).length}/${pts.length}`,
    resp:`${need.filter(c=>respOK(c.resp)).length+X.feedback.filter(x=>respOK(x.resp)).length}/${need.length+X.feedback.length}`,rev,drg:DRx.given.filter(r=>r.summary&&r.summary.submitted).length,drr:DRx.received.filter(r=>r.summary&&r.summary.submitted).length,status:pr?pr.status:'시작 전',shared:pr&&pr.shared,upd:pr?fmt(pr.updated_at):'',
    dept:(TD.info[st.id]||{}).dept||'',sno:(TD.info[st.id]||{}).student_no||'',...helpStat(st.id)};
@@ -1178,7 +1306,7 @@ function teacherRates(uid){
  <div class="card"><h3>이 학생의 피드백이 받은 평가</h3>${tb(got,'평가한 학생')}</div>
  <div class="card"><h3>이 학생이 동료 피드백에 준 평가</h3>${tb(gave,'평가받은 동료')}</div>`;
 }
-const NEED=[['gist','✏️ 요지 미완성'],['share','🔒 요약문 미공개 (동료가 메모 못 함)'],['noreview','👥 8단계 검토 대상 없음 (배정·선택 안 함)'],['nobody','📄 본문 미입력'],['info','🪪 학과·학번 미입력']];
+const NEED=[['gist','✏️ 요지 미완성'],['share','🔒 요약문 미공개 (동료가 메모 못 함)'],['noreview','👥 8단계 검토 대상 없음 (배정·선택 안 함)'],['nobody','📄 본문 미입력'],['info','🪪 학과·학번 미입력'],['roster','🧩 조 명단에 연결 안 됨 (오늘 활동 메뉴에서 연결)']];
 function needPanel(rows){
  const groups=NEED.map(([k,t])=>[t,rows.filter(r=>r.flags.includes(k))]).filter(([,L])=>L.length);
  if(!rows.length)return '';
@@ -1203,7 +1331,7 @@ function teacherDash(){
  ${needPanel(rows)}
  <div class="row" style="justify-content:space-between;margin:4px 0 8px"><b>전체 학생 (${rows.length}명)</b><button class="btn s" onclick="UI.allCols=!UI.allCols;render()">${UI.allCols?'핵심 칸만 보기':'모든 칸 보기'}</button></div>
  <div class="card ${UI.allCols?'':'slim'}"><div style="overflow:auto"><table class="tb"><tr><th>학생</th><th>분반</th><th>진행률</th><th>오늘 할 일</th><th>다음 할 단계</th><th>요지 완성</th><th>AI 지적 판단</th><th>받은 의견 답변</th><th>동료 검토</th><th>초고 검토<br>(함/받음)</th><th>피드백 도움도 🔒<br>(평균·건수)</th><th>공개</th><th>상태</th><th>최근 저장</th><th></th></tr>
- ${rows.length?rows.map(r=>`<tr><td><b>${esc(r.st.name)}</b>${r.dept||r.sno?`<div class="hint" style="font-size:12px;white-space:nowrap">${esc(r.dept)} · ${esc(r.sno)}</div>`:'<div class="hint" style="font-size:12px">학과·학번 미입력</div>'}</td><td>${esc((CLASSES.find(c=>c.code===r.st.class_code)||{}).name||r.st.class_code||'')}</td><td><div class="progress" style="margin:4px 0;width:80px"><i style="width:${r.pct}%"></i></div>${r.pct}%</td><td>${r.plan||'<span class="hint">—</span>'}</td><td>${esc(r.cur)}</td><td>${r.gist}</td><td>${r.ai}</td><td>${r.resp}</td><td>${r.rev}건</td><td>${r.drg} / ${r.drr}</td><td>${r.hN?`<b>${r.hAvg}</b> · ${r.hN}건`:'—'}${r.hGiven?`<div class="hint" style="font-size:12px;white-space:nowrap">반영 ${r.hApp}/${r.hGiven}${r.hEnd?' · 👍'+r.hEnd:''}</div>`:''}</td><td>${r.shared?'공개':'—'}</td><td>${esc(r.status)}</td><td class="hint">${esc(r.upd)}</td><td>${r.pr?`<button class="btn s p" onclick="openStudent('${r.pr.id}')">열기</button>`:''}</td></tr>`).join(''):'<tr><td colspan="15" class="hint">아직 가입한 학생이 없습니다. ‘분반·참여 코드’에서 코드를 확인해 학생들에게 알려 주세요.</td></tr>'}</table></div></div>
+ ${rows.length?rows.map(r=>`<tr><td><b>${esc(r.st.name)}</b>${(()=>{const x=(TD.roster||[]).find(y=>y.student===r.st.id);return x?` <span class="pill">${x.grp}조</span>`:''})()}${r.dept||r.sno?`<div class="hint" style="font-size:12px;white-space:nowrap">${esc(r.dept)} · ${esc(r.sno)}</div>`:'<div class="hint" style="font-size:12px">학과·학번 미입력</div>'}</td><td>${esc((CLASSES.find(c=>c.code===r.st.class_code)||{}).name||r.st.class_code||'')}</td><td><div class="progress" style="margin:4px 0;width:80px"><i style="width:${r.pct}%"></i></div>${r.pct}%</td><td>${r.plan||'<span class="hint">—</span>'}</td><td>${esc(r.cur)}</td><td>${r.gist}</td><td>${r.ai}</td><td>${r.resp}</td><td>${r.rev}건</td><td>${r.drg} / ${r.drr}</td><td>${r.hN?`<b>${r.hAvg}</b> · ${r.hN}건`:'—'}${r.hGiven?`<div class="hint" style="font-size:12px;white-space:nowrap">반영 ${r.hApp}/${r.hGiven}${r.hEnd?' · 👍'+r.hEnd:''}</div>`:''}</td><td>${r.shared?'공개':'—'}</td><td>${esc(r.status)}</td><td class="hint">${esc(r.upd)}</td><td>${r.pr?`<button class="btn s p" onclick="openStudent('${r.pr.id}')">열기</button>`:''}</td></tr>`).join(''):'<tr><td colspan="15" class="hint">아직 가입한 학생이 없습니다. ‘분반·참여 코드’에서 코드를 확인해 학생들에게 알려 주세요.</td></tr>'}</table></div></div>
  <div class="card"><h3>메모 유형 분포</h3><div class="bars">${Object.entries(tc).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div><span>${esc(k)}</span><i style="width:${v/mx*100}%;background:${TAGS[k]||'#999'}"></i><span>${v}</span></div>`).join('')||'<p class="hint">메모 없음</p>'}</div><p class="hint">학생들의 글에서 자주 지적된 논리 문제를 다음 수업 주제로 고를 때 참고하세요.</p></div>`;
 }
 async function openStudent(pid){VIEW=await loadCtx(pid);UI.tabT='rec';UI.pending=null;render();window.scrollTo(0,0)}
@@ -1277,10 +1405,10 @@ function render(){
  if(!ME)return;
  const hd=document.querySelector('header');if(hd)document.documentElement.style.setProperty('--hh',hd.offsetHeight+'px');
  renderWho();renderNav();
- if(ME.role==='teacher'){$('#main').innerHTML=(UI.tpage==='classes'?classesPage():UI.tpage==='plan'?planPage():teacherDash())+toolsHTML();return}
+ if(ME.role==='teacher'){$('#main').innerHTML=(UI.tpage==='classes'?classesPage():UI.tpage==='plan'?planPage():UI.tpage==='drafts'?draftsPage():teacherDash())+toolsHTML();return}
  if(!S)return;
  if(LIVE&&!INFO&&!INFO_MISSING)return showInfo(false);
- $('#main').innerHTML=planBar()+VIEWS[S.step]()+toolsHTML();
+ $('#main').innerHTML=planBar()+VIEWS[S.step]()+toolsHTML();afterDraftRender();
 }
 document.addEventListener('mousedown',e=>{if(e.target.id!=='selbtn'&&!e.target.closest('.doc'))$('#selbtn').style.display='none'});
 $('#logo').innerHTML=ART.logo();
