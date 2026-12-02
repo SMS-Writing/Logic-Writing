@@ -1224,6 +1224,7 @@ function drGive(){
  </details>`}).join('')}
  <div class="card"><h3>종합</h3>${SAVEHINT('상세 검토는')}
   ${DRS.filter(([k])=>['thesis','best','first'].includes(k)).map(([k,lab,m])=>`<label class="f">${lab} <span class="hint">(${m}자 이상)</span></label><textarea class="t" rows="2" oninput="setDrSum('${k}',this.value)" ${NP}>${esc(sm[k]||'')}</textarea>`).join('')}
+  <div class="drmiss ${drMissing(mine).length?'':'ok'}" id="drmiss">${drMissHTML(mine)}</div>
   <div class="row" style="margin-top:12px"><button class="btn p" onclick="submitDR()">${sub?'고쳐서 다시 제출':'검토 제출'}</button>${sub?`<button class="btn" onclick="unsubmitDR()">제출 취소</button><span class="hint">제출: ${esc(fmt(sm.submitted_at))}</span>`:''}</div></div>`;
 }
 function addDrMemo(k){const m=MYDR.given[0],where=$('#dmw_'+k).value.trim(),pb=$('#dmb_'+k).value.trim(),sg=$('#dms_'+k).value.trim();
@@ -1234,9 +1235,21 @@ async function startDR(pick){const id=pick||$('#dr_pick').value;if(!id)return to
 async function resetDR(){const m=MYDR.given[0];if(!confirm(`${nameOf(m.author)}에 대한 검토 내용을 지우고 대상을 다시 고를까요?`))return;await q(db.from('draft_reviews').delete().eq('id',m.id));await loadDR();await loadCounts();render()}
 function saveDR(now){const m=MYDR.given[0];const f=async()=>{const r=await db.from('draft_reviews').update({answers:m.answers,summary:m.summary,updated_at:new Date().toISOString()}).eq('id',m.id);if(r.error)toast('저장 실패: '+r.error.message);else flashSaved()};if(now)return f();later('dr',f)}
 function setDrAns(id,f,v){const m=MYDR.given[0];m.answers=m.answers||{};m.answers[id]=m.answers[id]||{};m.answers[id][f]=v;saveDR(f==='r');if(f==='r')render()}
-function setDrSum(k,v){const m=MYDR.given[0];m.summary=m.summary||{};m.summary[k]=v;saveDR()}
+function setDrSum(k,v){const m=MYDR.given[0];m.summary=m.summary||{};m.summary[k]=v;saveDR();drMissPaint()}
 async function unsubmitDR(){const m=MYDR.given[0];if(!confirm('검토 제출을 취소할까요? 쓴 내용은 그대로 남고, 동료에게는 다시 제출할 때까지 보이지 않습니다.'))return;m.summary.submitted=false;delete m.summary.submitted_at;await saveDR(true);await loadCounts();toast('제출을 취소했습니다. 고친 뒤 다시 제출하세요.');render()}
+function drMissing(m){const a=m.answers||{},sm=m.summary||{},out=[];
+ AREAS.forEach((ar,ai)=>{const parts=[];const nq=ar.qs.filter(([id])=>!(a[id]&&a[id].r)).length;if(nq)parts.push(`점검 질문 ${nq}개 고르기`);
+  const nf=ar.qs.filter(([id])=>a[id]&&a[id].r==='fix'&&len(a[id].n)<10).length;if(nf)parts.push(`‘보완 필요’ ${nf}개에 이유 10자 이상`);
+  if(ar.memo&&!drMemos(m,ar.k).length)parts.push('위치 메모 1개 (위치·문제·제안 쓰고 ‘메모 추가’)');
+  const d=DRS.find(([k])=>k===ar.k);if(d&&len(sm[ar.k])<d[2])parts.push(`맨 아래 ‘수정 방향’ ${d[2]}자 이상 (지금 ${len(sm[ar.k])}자)`);
+  if(parts.length)out.push({ai,k:ar.k,t:`‘${ar.t}’ 칸: `+parts.join(' · ')+(ar.k==='citation'&&nq?' — 인용이 없는 글이면 ‘해당 없음’':'')})});
+ DRS.filter(([k,,mm])=>!AREAS.some(x=>x.k===k)&&len(sm[k])<mm).forEach(([k,l,mm])=>out.push({t:`종합 ‘${l.split(' —')[0]}’ ${mm}자 이상 (지금 ${len(sm[k])}자)`}));
+ return out}
+function drOpen(ai,k){UI.a8=UI.a8||{};UI.a8[ai]=true;render();setTimeout(()=>{const e=document.querySelector('.area-'+k);if(e){e.open=true;e.scrollIntoView({behavior:'smooth',block:'start'})}},60)}
+function drMissHTML(m){const L=drMissing(m);return L.length?`<b>⚠ 제출하려면 아직 ${L.length}가지가 남았습니다</b><ul>${L.map(x=>`<li>${esc(x.t)}${x.k?` <button class="btn s" type="button" onclick="drOpen(${x.ai},'${x.k}')">펼쳐서 채우기</button>`:''}</li>`).join('')}</ul>`:'<b>✅ 모든 항목을 채웠습니다. 제출할 수 있습니다.</b>'}
+function drMissPaint(){const e=$('#drmiss'),m=MYDR&&MYDR.given[0];if(e&&m){e.innerHTML=drMissHTML(m);e.classList.toggle('ok',!drMissing(m).length)}}
 async function submitDR(){const m=MYDR.given[0];
+ if(drMissing(m).length){drMissPaint();const e=$('#drmiss');if(e){e.scrollIntoView({behavior:'smooth',block:'center'});e.classList.remove('flash');void e.offsetWidth;e.classList.add('flash')}}
  const miss=drQs().filter(([id])=>!(m.answers[id]&&m.answers[id].r)).length;if(miss)return toast(`답하지 않은 점검 질문이 ${miss}개 있습니다.`);
  const nf=drQs().filter(([id])=>m.answers[id].r==='fix'&&len(m.answers[id].n)<10).length;if(nf)return toast(`‘보완 필요’ 항목 ${nf}개에 구체적인 설명(10자 이상)을 쓰세요.`);
  const nm=AREAS.find(x=>x.memo&&!drMemos(m,x.k).length);if(nm)return toast(`‘${nm.t}’ 영역에 메모를 1개 이상 남기세요.`);
