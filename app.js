@@ -22,7 +22,9 @@ const STEPS=[
 const ORDER=[0,1,2,3,4,5,6,7,8,12,9,10,11];
 const nextOf=i=>ORDER[ORDER.indexOf(i)+1],prevOf=i=>ORDER[ORDER.indexOf(i)-1];
 const sn=i=>i===12?'조 모임':i+'단계';const sym=i=>i===12?'🗣':i;
-const ROLES=['서론·문제 제기','논제 제시','근거','예시·사례','반론','재반박','한계·조건','결론'];
+const ROLES=['주장','전제','이유','근거','반론','반박','서론·문제 제기','논제 제시','예시·사례','재반박','한계·조건','결론'];
+const TPL=[['주장','글 전체에서 입증하려는 핵심 주장','대학은 사고 과정을 대신하는 생성형 AI 활용을 제한해야 한다.'],['전제','주장이 성립하려면 참이어야 하는 가정','대학 교육의 목적은 결과물이 아니라 스스로 생각하는 힘을 기르는 데 있다.'],['이유','왜 그 주장이 옳은가','AI가 초고를 대신 쓰면 생각을 만드는 과정이 생략되기 때문이다.'],['근거','이유를 뒷받침하는 자료·사례 2~3가지','① AI 산출물의 오류를 검증 없이 옮긴 사례, ② AI 의존과 비판적 사고 저하를 다룬 연구, ③ 평가 공정성 문제가 이를 보여 준다.'],['반론','예상되는 반대 의견','분별 있게 쓰면 AI가 오히려 사고를 넓히는 도구가 된다는 반론이 있다.'],['반박','반론에 대한 응답','그것은 사고를 돕는 활용이며, 제한해야 할 것은 사고를 대신하는 활용이다.']];
+function tplCard(compact){return `<div class="tplcard"><b>📐 6단락 요약은 이 순서로, 한 단락에 한 줄씩</b><div class="tplrow">${TPL.map(([r,d],i)=>`<div><span class="tn">${i+1}</span><b>${r}</b><small>${d}</small></div>`).join('')}</div>${compact?'':`<details class="aipv"><summary>예시 보기</summary><ol class="tplex">${TPL.map(([r,,e])=>`<li><b>${r}</b> ${e}</li>`).join('')}</ol></details>`}</div>`}
 const RELS=['근거 제시 (왜냐하면)','결론 도출 (따라서)','예시 (예를 들어)','대조·반론 (그러나)','추가 (또한)','구체화 (즉)','전환 (한편)'];
 const AN=[['evidence','근거','요지를 뒷받침하는 이유·자료'],['example','예시','근거를 구체화하는 사례'],['premise','전제','근거→주장에 필요한 숨은 가정'],['counter','반론','예상되는 반대 의견'],['rebuttal','반박','반론에 대한 응답']];
 const OPS=['유지','수정','이동','통합','분리','삭제','추가'];
@@ -448,6 +450,7 @@ function step1(){
  const txt=S.paras.map(p=>p.text).join('\n\n');
  return head(1,`<p><b>주제</b>는 ‘무엇에 대해 쓰는가’이고, <b>중심 주장</b>은 ‘글 전체에서 입증하려는 핵심 명제’입니다. 찬반이 갈릴 수 있는 하나의 평서문이어야 합니다.</p>
  <div class="ex"><div class="bad">✗ 주제: 생성형 AI와 대학 교육</div><div class="bad">✗ 질문: 생성형 AI를 어디까지 써야 할까?</div><div class="good">✓ 중심 주장: 대학은 학습자의 사고 과정을 대신하는 생성형 AI 활용을 제한해야 한다.</div></div>`,true)+`
+ ${tplCard(true)}
  <div class="card"><h3>기본 정보</h3>
   <label class="f">글 제목</label><input class="t" value="${esc(S.title)}" oninput="S.title=this.value;save()">
   <label class="f">작성자</label><input class="t" value="${esc(S.author)}" oninput="S.author=this.value;save()">
@@ -583,16 +586,18 @@ function step2(){
  const done=S.paras.filter(p=>gistState(p).ok).length;
  return head(2,`<p><b>요지</b>는 그 단락이 독자에게 남겨야 할 <b>단 하나의 주장</b>입니다. 단락 속 문장을 옮기거나 이어 붙이면 요지 쓰기가 아닙니다. 요지가 한 문장으로 써지지 않는다면, 그 단락에는 주장이 둘 이상 섞여 있거나 주장이 없는 것입니다. 그 자체가 이미 수정할 곳을 알려 주는 진단입니다.</p>
  <div class="ex"><div class="bad">✗ 이 단락은 AI가 사고에 미치는 영향을 설명한다. <span class="hint">— 주제 소개일 뿐 주장이 아님</span></div><div class="bad">✗ 글쓰기는 완성된 생각을 옮겨 적는 일이 아니라 생각을 만들어 가는 과정이다. <span class="hint">— 원문 문장 복사</span></div><div class="good">✓ AI가 초고를 쓰면 생각을 만드는 과정이 생략된다. <span class="hint">— 자신의 말로, 단락의 주장을 한 문장에</span></div></div>
- <p class="hint">규칙: ① 한 문장 ② 80자 이내 ③ 원문 복사·붙여 넣기 금지 ④ 단락의 역할과 앞 단락과의 관계 표시. 이 요지는 다음 단계의 ‘주장(소주제문)’이 되고, AI에게 전달되는 유일한 본문 정보가 됩니다.</p>`,true)+`
+ <p class="hint">규칙: ① 한 문장 ② 100자 안팎(근거 줄은 2~3가지를 담으니 조금 길어도 됨) ③ 원문 복사·붙여 넣기 금지 ④ 단락의 역할과 앞 단락과의 관계 표시. 이 요지는 다음 단계의 ‘주장(소주제문)’이 되고, AI에게 전달되는 유일한 본문 정보가 됩니다.</p>`,true)+`
+ ${tplCard(false)}
  <div class="row" style="justify-content:space-between"><b id="gcount">진행: ${done} / ${S.paras.length} 단락</b><span class="hint">입력하면 바로 점검됩니다</span></div>
  <div class="progress"><i id="gprog2" style="width:${done/S.paras.length*100}%"></i></div>
  ${S.paras.map((p,i)=>{const g=gistState(p);return `<div class="card"><div class="pcard">
   <div><div class="ptxt"><span class="pno">${i+1}</span>${esc(p.text)}</div></div>
   <div>
+   ${TPL[i]&&p.role!==TPL[i][0]?`<div class="tplhint">📐 ${i+1}단락 추천 역할: <b>${TPL[i][0]}</b> — ${TPL[i][1]} <button class="btn s" onclick="setP(${i},'role','${TPL[i][0]}');render()">이 역할로</button></div>`:''}
    <div class="row"><div style="flex:1"><label class="f" style="margin-top:0">단락의 역할</label><select class="t" onchange="setP(${i},'role',this.value)"><option value="">선택</option>${ROLES.map(r=>`<option ${p.role===r?'selected':''}>${r}</option>`).join('')}</select></div>
    ${i>0?`<div style="flex:1"><label class="f" style="margin-top:0">앞 단락과의 관계</label><select class="t" onchange="setP(${i},'rel',this.value)"><option value="">선택</option>${RELS.map(r=>`<option ${p.rel===r?'selected':''}>${r}</option>`).join('')}</select></div>`:''}</div>
-   <label class="f">${i+1}단락의 요지 — 내 말로 한 문장</label>
-   <textarea class="t" rows="3" maxlength="80" placeholder="이 단락이 독자에게 남겨야 할 주장은?" oninput="setGist(${i},this.value)" onpaste="blockPaste(event,'요지는 붙여 넣을 수 없습니다. 원문을 보지 말고 기억나는 핵심을 직접 써 보세요.')" ondrop="event.preventDefault()">${esc(p.gist)}</textarea>
+   <label class="f">${i+1}단락의 요지${TPL[i]?` (${TPL[i][0]})`:''} — 내 말로 한 줄</label>
+   <textarea class="t" rows="3" maxlength="140" placeholder="${TPL[i]?esc(TPL[i][1])+' — 한 줄로':'이 단락이 독자에게 남겨야 할 주장은?'}" oninput="setGist(${i},this.value)" onpaste="blockPaste(event,'요지는 붙여 넣을 수 없습니다. 원문을 보지 말고 기억나는 핵심을 직접 써 보세요.')" ondrop="event.preventDefault()">${esc(p.gist)}</textarea>
    <div class="gstate ${gcls(g)}" id="gs${i}">${g.ok?'✓ ':'• '}${g.m} <span class="hint" style="float:right">${(p.gist||'').length}/80</span></div>
   </div></div></div>`}).join('')}
  <div class="notice a">💡 요지가 잘 써지지 않는 단락을 기억해 두세요. 수정개요에서 가장 먼저 다뤄야 할 곳일 가능성이 큽니다.</div>`+nextBtn(2);
@@ -639,7 +644,7 @@ function diagnose(){
  });
  const adds=P.filter((p,i)=>i>0&&p.rel==='추가 (또한)').length;if(adds>=2)out.push(['i',`‘추가(또한)’ 관계가 ${adds}번 나옵니다. 근거를 나열만 하고 서로 받쳐 주지 않는 구조일 수 있습니다.`]);
  const last=P[P.length-1];
- if(last&&last.role!=='결론')out.push(['i','마지막 단락의 역할이 ‘결론’이 아닙니다.']);
+ if(last&&!['결론','반박'].includes(last.role))out.push(['i','마지막 단락의 역할이 ‘반박’이나 ‘결론’이 아닙니다.']);
  if(last&&S.thesis&&jacc(last.gist,S.thesis)<0.3)out.push(['w','중심 주장과 마지막 단락 요지의 표현이 많이 다릅니다. 결론이 중심 주장보다 강하거나 약해지지 않았는지 확인하세요.']);
  return out;
 }
