@@ -388,7 +388,7 @@ function step0(){
  <div class="journey"><h3>나의 고쳐 쓰기 여정</h3><p class="hint" style="margin:0 0 6px">단계를 마칠 때마다 돌다리가 초록색으로 바뀝니다. 마지막 깃발까지 가 봅시다.</p>${ART.journey(doneFlags(S,MY,MYREV.n,MYDR),S.step,JLAB)}</div>
  <div class="prin">
   <div>${ART.prin[0]}<b>① 요지는 내 말로</b>모든 활동의 출발점은 단락마다 직접 쓴 한 문장 요지입니다. 원문 복사·붙여 넣기는 막혀 있습니다. 요지가 안 써지는 단락이 곧 고쳐야 할 단락입니다.</div>
-  <div>${ART.prin[1]}<b>② AI에게 본문은 주지 않는다</b>AI에는 글 전문을 넣지 않습니다. 각자 쓰는 AI에 중심 주장과 요지만으로 묻고, AI의 답은 복사하지 않고 자기 말로 요약합니다.</div>
+  <div>${ART.prin[1]}<b>② AI는 요지로 먼저, 전문은 내 판단으로</b>각자 쓰는 AI에 중심 주장과 요지로 먼저 묻습니다. 내 초고 전문을 넣을지는 글의 완성도와 보안이 필요한 내용인지를 따져 스스로 정합니다. 동료의 글은 넣지 않습니다. AI의 답은 복사하지 않고 자기 말로 요약합니다.</div>
   <div>${ART.prin[2]}<b>③ 판단은 내가 한다</b>AI의 지적은 수용·부분 수용·거부로, 동료의 의견은 수용·부분 수용·보류로 판단하고 근거를 씁니다. 그 판단의 기록이 수정개요가 됩니다.</div>
  </div>
  <div class="notice i" style="margin-top:14px">작업 내용은 자동으로 저장됩니다. ${LIVE?'다른 기기에서 로그인해도 이어서 작업할 수 있고, 교수자가 진행 상황을 확인합니다.':'<b>체험 모드</b>에서는 이 브라우저에만 저장됩니다. 오른쪽 위에서 체험 계정을 바꾸면 동료·교수자 화면을 볼 수 있습니다.'}</div>
@@ -776,14 +776,15 @@ function fullCard(){if(DRAFTS_MISSING)return '';const L=draftsOf(ME.id),d=L[0];
  if(d&&DBODY[d.id]===undefined)draftBody(d.id).then(()=>{if(S.step===5)render()});
  return `<div class="card aicard"><h3>①-2 내 초고 전문으로 묻기 <span class="hint" style="font-weight:600">(선택)</span></h3>
  <p>요지로 물어본 뒤 원하면 <b>내 초고 전문</b>으로도 물어볼 수 있습니다. 위에서 고른 질문 유형과 <b>내가 쓴 요지</b>가 함께 들어가므로, AI가 ‘요지와 실제 단락이 어긋나는 곳’도 짚어 줍니다.</p>
- <p class="hint">• 전문은 길어서 ChatGPT도 <b>복사해서 열기</b>로 열립니다. 열린 창에 붙여 넣으세요. • 내 글이므로 개인 정보(이름·학번)가 들어 있으면 지우고 보내세요. • AI가 고쳐 쓴 문장을 받아 옮기지 말고, 지적만 아래 ②에 <b>내 말로</b> 요약하세요. ‘물어본 내용’은 <b>내 초고 전문으로 물음</b>을 고르세요.</p>
+ <div class="notice w"><b>전문을 넣기 전에 스스로 판단하세요.</b><br>• <b>글의 수준:</b> 아직 생각이 정리되지 않은 초고라면, AI의 말이 내 생각을 대신하기 쉽습니다. 요지 피드백만으로 충분한지 먼저 따져 보세요.<br>• <b>보안이 필요한 내용인가:</b> 개인 정보(이름·학번·연락처), 인터뷰·설문 원자료, 아직 발표하지 않은 연구나 공모전 출품 예정 글이 들어 있다면 넣지 않거나 그 부분을 지우고 넣으세요. AI 서비스에 따라 입력한 글이 학습에 쓰일 수 있습니다.<br>• <b>동료의 글</b>은 어떤 경우에도 넣지 않습니다.</div>
+ <p class="hint">• 전문은 길어서 ChatGPT도 <b>복사해서 열기</b>로 열립니다. 열린 창에 붙여 넣으세요. • AI가 고쳐 쓴 문장을 받아 옮기지 말고, 지적만 아래 ②에 <b>내 말로</b> 요약하세요. ‘물어본 내용’은 <b>내 초고 전문으로 물음</b>을 고르세요.</p>
  ${d?`<p class="hint">보낼 초고: <b>${fmt(d.created_at)} · ${upBy(d)} 올림 · ${(d.chars||0).toLocaleString()}자</b> (새 버전은 1단계에서 올릴 수 있음)</p>
  <details class="aipv"><summary>보낼 프롬프트 미리 보기</summary><div class="payload" style="max-height:260px;overflow:auto">${esc(fullPrompt())}</div></details>${DBODY[d.id]!==undefined?aiBar('full'):'<p class="hint">초고를 불러오는 중…</p>'}`
  :'<div class="notice w">아직 홈페이지에 내 초고가 없습니다. 교수자가 올리기를 기다리거나 1단계에서 ‘새 초고 올리기’로 올려 주세요.</div>'}</div>`}
 function step5(){
  const k=UI.pk||0,pSel=(j)=>`<select class="t" id="ex_p${j}" style="width:auto"><option value="">관련 단락</option><option value="all">전체</option>${S.paras.map((_,i)=>`<option value="${i}">${i+1}단락</option>`).join('')}</select>`;
  const ready=gistsDone()&&len(S.thesis)>=10;
- return head(5,`<p>평소 쓰는 AI(ChatGPT·Claude·Gemini 등)를 <b>따로 열어</b> 아래 질문 프롬프트로 물어봅니다. 프롬프트에는 <b>내 중심 주장과 단락 요지만</b> 들어 있습니다. <b>글 원문은 AI에 넣지 마세요.</b></p><p>AI의 답은 <b>복사해 붙이지 않습니다.</b> 끝까지 읽고 생각한 뒤, 각 지적이 무슨 뜻인지 <b>자기 말로 요약</b>해 적습니다. 요약할 수 없는 지적은 아직 이해하지 못한 지적입니다. 적은 지적은 6단계에서 원문과 대조해 판단합니다.</p>`,true)+`
+ return head(5,`<p>평소 쓰는 AI(ChatGPT·Claude·Gemini 등)를 <b>따로 열어</b> 아래 질문 프롬프트로 물어봅니다. 프롬프트에는 <b>내 중심 주장과 단락 요지만</b> 들어 있습니다. <b>먼저 요지로 묻고</b>, 원하면 아래 ①-2에서 <b>내 초고 전문</b>으로도 물을 수 있습니다. 전문을 넣을지는 <b>스스로 판단</b>하세요.</p><p>AI의 답은 <b>복사해 붙이지 않습니다.</b> 끝까지 읽고 생각한 뒤, 각 지적이 무슨 뜻인지 <b>자기 말로 요약</b>해 적습니다. 요약할 수 없는 지적은 아직 이해하지 못한 지적입니다. 적은 지적은 6단계에서 원문과 대조해 판단합니다.</p>`,true)+`
  ${ready?'':'<div class="notice w">중심 주장(1단계)과 단락 요지(2단계)를 먼저 써 두면 프롬프트에 자동으로 들어가 더 좋은 답을 받을 수 있습니다.</div>'}
  <div class="card"><h3>① 질문 고르고 AI에게 묻기</h3>
   <p class="hint">무엇을 물어볼지 고른 뒤 아래 버튼으로 내 AI를 여세요. 여러 개를 차례로 물어봐도 됩니다.</p>
@@ -1004,15 +1005,26 @@ function stepRecv(){
  return head(9,`<p>받은 의견마다 세 가지를 답합니다. ① 이 의견을 <b>어떻게 이해했는가</b>, ② <b>수용·부분 수용·보류</b> 중 어떤 판단을 했고 왜 그런가, ③ 수정개요에 <b>어떻게 반영할 것인가</b>. 모든 제안을 그대로 받아들일 필요는 없습니다. 보류할 때는 <b>‘좋지만 시간상 어려움’</b>인지 <b>‘다른 의견이 있음’</b>인지 고르고, 그 이유나 내 생각을 쓰세요.</p>`,true)+`
  ${MYP.shared?'':'<div class="notice w">아직 내 글을 동료에게 공개하지 않았습니다. 7단계에서 요약문을 공개해야 동료의 메모를 받을 수 있습니다. 교수자의 의견과 8단계 초고 검토는 공개 여부와 관계없이 도착합니다.</div>'}
  <div class="stats"><div class="stat"><b>${md}/${n.length}</b>메모 답변</div><div class="stat"><b>${fd}/${MY.feedback.length}</b>종합 피드백 답변</div><div class="stat"><b>${dd}/${recv.length}</b>초고 검토 답변</div>${RATE_MISSING?'':(()=>{const T=rateTargets();return `<div class="stat"><b>${T.filter(t=>RATINGS[t.kind+':'+t.target]).length}/${T.length}</b>🔒 도움 정도 평가</div>`})()}<button class="btn s" onclick="go(9)">↻ 새 의견 확인</button></div>
- ${RATE_MISSING?'':'<div class="notice i">🔒 집에 가서 동료의 의견마다 <b>내 글을 고치는 데 얼마나 도움이 됐는지</b> 1~5점으로 평가해 주세요. <b>서면 메모와 조 모임에서 말로 전한 내용</b>을 함께 떠올려 평가합니다. 평가는 <b>교수자만</b> 보며, 의견을 준 동료에게는 보이지 않습니다.</div>'}
+ ${RATE_MISSING?'':(()=>{const T=rateTargets(),d=T.filter(x=>RATINGS[x.kind+':'+x.target]).length;if(!T.length)return '';
+  return `<div class="ratebanner ${d===T.length?'done':''}"><div><b>⭐ 동료 피드백 도움 정도 평가 ${d}/${T.length}</b><br><span>집에 가서, 동료가 준 의견이 내 글을 고치는 데 얼마나 도움이 됐는지 1~5점으로 평가하세요. 서면 메모와 조 모임에서 말로 들은 내용을 함께 떠올립니다. 🔒 교수자만 보며 동료에게는 보이지 않습니다.</span></div>${t!=='rate'?`<button class="btn p" onclick="UI.tab8='rate';render();window.scrollTo(0,0)">${d===T.length?'평가 다시 보기':'평가하러 가기'} →</button>`:''}</div>`})()}
  ${len(S.meetNotes)?`<div class="card"><h3>🗣 조 모임에서 들은 말 (내 메모)</h3><div class="fbbox">${esc(S.meetNotes).replace(/\n/g,'<br>')}</div><p class="hint">고칠 것이 있으면 <a href="#" onclick="go(12);return false">조 모임</a>에서 고칠 수 있습니다. 반영할 내용은 10단계 수정개요에 모입니다.</p></div>`:''}
  <div class="tabs">
+  ${RATE_MISSING?'':`<button class="${t==='rate'?'on':''} tabrate" onclick="UI.tab8='rate';render()">⭐ 동료 피드백 평가</button>`}
   <button class="${t==='memo'?'on':''}" onclick="UI.tab8='memo';render()">💬 요약문에 받은 메모</button>
   <button class="${t==='fb'?'on':''}" onclick="UI.tab8='fb';render()">🧾 받은 종합 피드백</button>
   <button class="${t==='dr'?'on':''}" onclick="UI.tab8='dr';render()">📋 받은 초고 상세 검토</button>
   ${MY.reader.length?`<button class="${t==='cmp'?'on':''}" onclick="UI.tab8='cmp';render()">🔍 독자 요지 비교</button>`:''}
   <button class="${t==='doc'?'on':''}" onclick="UI.tab8='doc';render()">📄 내 글에서 보기</button>
- </div>`+(t==='memo'?memoResp():t==='fb'?fbResp():t==='dr'?(DR_MISSING?'<div class="notice w">초고 검토 기능에 서버 설정이 더 필요합니다. 교수자에게 알려 주세요.</div>':drGet()):t==='cmp'?cmpView():docView(MY,'own'))+nextBtn(9);
+ </div>`+(t==='rate'?rateAll():t==='memo'?memoResp():t==='fb'?fbResp():t==='dr'?(DR_MISSING?'<div class="notice w">초고 검토 기능에 서버 설정이 더 필요합니다. 교수자에게 알려 주세요.</div>':drGet()):t==='cmp'?cmpView():docView(MY,'own'))+nextBtn(9);
+}
+function rateAll(){
+ const T=rateTargets();
+ if(!T.length)return '<div class="notice w">아직 평가할 동료 의견이 없습니다. 동료가 7단계 메모나 8단계 상세 검토를 남기면 이곳에 나타납니다.</div>';
+ const prev=x=>{if(x.kind==='memo'){const L=MY.comments.filter(c=>c.author===x.reviewer&&!c.auto);return `<ul class="rprev">${L.map(c=>`<li>${c.p>=0?`<b>${c.p+1}단락</b> `:''}<span class="badge" style="background:${tagColor(c.tag)}1f;color:${tagColor(c.tag)}">${esc(c.tag)}</span> ${esc(cut(c.body,90))}</li>`).join('')}</ul>`}
+  if(x.kind==='feedback'){const f=MY.feedback.find(f=>f.id===x.target);return f?`<p class="rprev">잘된 점: ${esc(cut(f.good,70))}<br>보완할 점: ${esc(cut(f.need,70))}</p>`:''}
+  const r=MYDR.received.find(r=>r.id===x.target);return r?`<p class="rprev">가장 먼저 고칠 것: ${esc(cut(r.summary.first||'',90))}<br>상세 메모 ${((r.answers&&r.answers.memos)||[]).length}개 · 내용·구성·표현 수정 방향</p>`:''};
+ return `<p class="hint">의견마다 <b>내 글을 고치는 데 실제로 쓸모 있었는지</b>를 기준으로 고르세요. 친한 정도가 아니라 위치와 이유가 구체적이었는지, 고칠 방향이 분명했는지를 봅니다. 조 모임에서 말로 들은 내용도 함께 떠올리세요.</p>
+ ${T.map(x=>`<div class="card rcard"><div class="rc-h"><b>${esc(nameOf(x.reviewer))}</b> <span class="badge">${RKIND[x.kind]}</span>${RATINGS[x.kind+':'+x.target]?'<span class="pill ok">✓ 평가함</span>':''}</div>${prev(x)}${rateBox(x.kind,x.target,x.reviewer)}</div>`).join('')}`;
 }
 const RESP_PH='이 의견을 어떻게 이해했는가? 왜 그렇게 판단했는가? 어떻게 반영할 것인가? (보류라면 그 이유나 나의 다른 의견, 10자 이상)';
 function memoResp(){
