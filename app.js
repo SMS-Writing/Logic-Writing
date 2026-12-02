@@ -1,4 +1,4 @@
-/* 비판적 AI 활용과 동료 피드백으로 완성하는 소논문형 보고서 — 앱 본체
+/* AI 비판적 문해력 및 의사소통 역량 강화 프로그램 · 비판적 AI 활용과 동료 피드백으로 완성하는 소논문형 보고서 글쓰기 — 앱 본체
    서버(Supabase)가 config.js에 설정되어 있으면 공유 저장소를 쓰고,
    없으면 같은 코드로 '체험 모드'(이 브라우저에만 저장)로 동작합니다. */
 'use strict';
@@ -247,7 +247,7 @@ function showAuth(mode){
  $('#who').innerHTML=LIVE&&mode==='join'?`<button class="btn s" onclick="logout()">로그아웃</button>`:'';
  const tab=UI.auth;
  $('#main').innerHTML=`<div class="authwrap">
-  <span class="authart">${ART.welcome()}</span><h2 style="text-align:center;margin:4px 0">비판적 AI 활용과 동료 피드백으로 완성하는 소논문형 보고서</h2><p class="hint" style="text-align:center">자가 검토(역개요·수정개요)와 말하기·쓰기를 잇는 디지털 교과서</p>
+  <span class="authart">${ART.welcome()}</span><p class="progtag">AI 비판적 문해력 및 의사소통 역량 강화 프로그램</p><h2 style="text-align:center;margin:4px 0">비판적 AI 활용과 동료 피드백으로 완성하는 소논문형 보고서 글쓰기</h2><p class="hint" style="text-align:center">AI 피드백 → 동료 피드백 → 자가 검토(역개요·수정개요), 말하기와 쓰기를 잇는 디지털 교과서</p>
   ${tab==='join'?`<div class="card"><h3>수업 참여</h3><p class="hint">로그인은 되었지만 아직 수업에 참여하지 않았습니다.</p>${joinFields()}<button class="btn p" style="width:100%;margin-top:12px" onclick="doJoin()">수업 참여하기</button></div>`:`
   <div class="tabs"><button class="${tab==='login'?'on':''}" onclick="showAuth('login')">로그인</button><button class="${tab==='signup'?'on':''}" onclick="showAuth('signup')">처음 가입</button></div>
   <div class="card">
@@ -431,6 +431,7 @@ function nextBtn(i){
 function step0(){
  return head(0)+`
  <div class="card"><h3>이 교과서에서 하는 일</h3>
+  <p class="progline"><b>AI 비판적 문해력 및 의사소통 역량 강화 프로그램</b> · 글쓰기 디지털 교과서입니다. AI의 답을 그대로 믿지 않고 <b>근거로 따져 읽는 힘</b>(비판적 AI 문해력)과, 내 글을 <b>말로 설명하고 동료와 의견을 주고받는 힘</b>(의사소통 역량)을 글쓰기 안에서 함께 기릅니다.</p>
   <p>이미 써 둔 자신의 글을 <b>단락 요지</b>로 압축하고, 그 요지를 바탕으로 논증 구조를 분석·점검한 뒤, AI와 동료의 의견을 <b>비판적으로 검토</b>해 <b>수정개요</b>를 세웁니다. 이 교과서는 글을 대신 고쳐 주지 않습니다. 고쳐야 할 곳을 스스로 찾고, 왜 그렇게 고치는지 설명할 수 있게 돕습니다.</p>
   <div class="flow">${ORDER.slice(1).map((i,k)=>`<span class="${STEPS[i].core?'k':''}">${sym(i)} ${STEPS[i].t}</span>${k<11?'<i>→</i>':''}`).join('')}</div>
  </div>
@@ -1702,6 +1703,7 @@ function render(){
  if(!S)return;
  if(LIVE&&!INFO&&!INFO_MISSING)return showInfo(false);
  $('#main').innerHTML=planBar()+(UI.shelf?shelfPage():VIEWS[S.step]())+toolsHTML();afterDraftRender();
+ try{if(!UI.shelf&&typeof SCENE!=="undefined")SCENE.place(S.step)}catch(e){}
 }
 document.addEventListener('mousedown',e=>{if(e.target.id!=='selbtn'&&!e.target.closest('.doc'))$('#selbtn').style.display='none'});
 $('#logo').innerHTML=ART.logo();

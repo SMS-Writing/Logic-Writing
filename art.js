@@ -1,4 +1,4 @@
-/* 비판적 AI 활용과 동료 피드백으로 완성하는 소논문형 보고서 — 직접 그린 그림 (SVG). 외부 이미지·저작물을 쓰지 않습니다. */
+/* AI 비판적 문해력 및 의사소통 역량 강화 프로그램 · 비판적 AI 활용과 동료 피드백으로 완성하는 소논문형 보고서 글쓰기 — 직접 그린 그림 (SVG). 외부 이미지·저작물을 쓰지 않습니다. */
 const ART = (() => {
  const W = '#ffffff', G = '#f5c451', GL = 'rgba(255,255,255,.22)';
  const wrap = (body, vb = '0 0 120 120') => `<svg viewBox="${vb}" xmlns="http://www.w3.org/2000/svg" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;

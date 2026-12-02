@@ -1,4 +1,4 @@
-/* 비판적 AI 활용과 동료 피드백으로 완성하는 소논문형 보고서 — 디자인 (학술 인용 교육 플랫폼과 같은 색 체계) */
+/* AI 비판적 문해력 및 의사소통 역량 강화 프로그램 · 비판적 AI 활용과 동료 피드백으로 완성하는 소논문형 보고서 글쓰기 — 디자인 (학술 인용 교육 플랫폼과 같은 색 체계) */
 :root{
  --bg:#f2f6fa;--card:#ffffff;--ink:#15294a;--sub:#5b6a80;--line:#d8e1ec;--soft:#e9f0f7;
  --accent:#1f4e9c;--ac2:#2f7fbf;--accent-soft:#e2ecf8;--gold:#d9a441;--gold-soft:#faf0d8;
@@ -534,3 +534,53 @@ details.dpanel>summary::after{display:none}
 ol.tplex{margin:6px 0 0;padding-left:22px;font-size:14px;line-height:1.7}ol.tplex b{color:var(--accent);margin-right:4px}
 .tplhint{background:#eef4fc;border-radius:10px;padding:6px 10px;font-size:13px;margin-bottom:8px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .tplhint .btn{margin-left:auto}
+
+/* ── 단계별 응원 장면 (직접 그린 움직이는 그림) ── */
+.scene{margin:18px 0;display:flex;align-items:center;gap:18px;background:linear-gradient(135deg,#fff,var(--accent-soft));border:1px solid var(--line);border-radius:var(--r);padding:14px 18px;box-shadow:var(--shadow)}
+.scene .scv{flex:0 0 50%;max-width:480px}.scene svg{display:block;width:100%;height:auto;font-family:inherit}
+.scene figcaption{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.scene .sck{font-size:12px;font-weight:800;color:var(--gold);letter-spacing:.02em}
+.scene figcaption b{font-size:18px;color:var(--ink)}.scene figcaption span:not(.sck){color:var(--sub);font-size:14.5px;line-height:1.6}
+.scene figcaption .btn{margin-top:4px}
+@media (max-width:640px){.scene{flex-direction:column;align-items:stretch;padding:12px}.scene .scv{max-width:none}}
+.sa{transform-box:fill-box;transform-origin:center;animation-delay:var(--d);animation-fill-mode:both;animation-timing-function:cubic-bezier(.3,.7,.4,1)}
+.sa.pop,.sa.glow{animation-name:scPop;animation-duration:.55s}
+.sa.walk{animation-name:scWalk;animation-duration:2.4s;animation-timing-function:ease-in-out}
+.sa.wave{animation-name:scPop;animation-duration:.5s}
+.sa.fly{animation-name:scFly;animation-duration:1.6s;animation-timing-function:ease-in-out}
+.sa.drop{animation-name:scDrop;animation-duration:.5s}
+.sa.scan{animation-name:scScan;animation-duration:2s;animation-timing-function:ease-in-out}
+.sa.fade{animation-name:scFade;animation-duration:.6s}
+.sa.squeeze{animation-name:scSqueeze;animation-duration:1s}
+.sa.slide{animation-name:scSlide;animation-duration:.5s}
+.sa.tilt{animation-name:scTilt;animation-duration:1s}
+.sa.stick{animation-name:scStick;animation-duration:.5s}
+.sa.draw path{stroke-dasharray:1;stroke-dashoffset:1;animation:scDraw .9s var(--d) both}
+.sa.fly2{animation-name:scDrop;animation-duration:.6s}
+.sa.swapa{animation-name:scSwapA;animation-duration:.8s;animation-delay:1s}
+.sa.swapb{animation-name:scSwapB;animation-duration:.8s;animation-delay:1s}
+.sa.climb{animation-name:scClimb;animation-duration:1.8s;animation-timing-function:ease-in-out}
+.sa.conf{animation-name:scConf;animation-duration:1s}
+.sa.ring{animation-name:scFade;animation-duration:.8s}
+@keyframes scPop{0%{opacity:0;transform:scale(0)}70%{opacity:1;transform:scale(1.12)}100%{opacity:1;transform:scale(1)}}
+@keyframes scWalk{0%{transform:translate(0,0)}100%{transform:translate(400px,-70px)}}
+@keyframes scFly{0%{transform:translate(0,0) scale(1)}100%{transform:translate(248px,-6px) scale(.7);opacity:0}}
+@keyframes scDrop{0%{opacity:0;transform:translateY(-110px)}100%{opacity:1;transform:translateY(0)}}
+@keyframes scScan{0%{transform:translate(180px,124px)}100%{transform:translate(410px,124px)}}
+@keyframes scFade{0%{opacity:0}100%{opacity:1}}
+@keyframes scSqueeze{0%{transform:scale(1)}100%{transform:scale(.8,.86);opacity:.55}}
+@keyframes scSlide{0%{opacity:0;transform:translateX(-30px)}100%{opacity:1;transform:translateX(0)}}
+@keyframes scTilt{0%{transform:rotate(0)}100%{transform:rotate(-7deg)}}
+@keyframes scStick{0%{opacity:0;transform:translateY(-40px) rotate(-12deg)}100%{opacity:1;transform:translateY(0) rotate(0)}}
+@keyframes scDraw{to{stroke-dashoffset:0}}
+@keyframes scSwapA{to{transform:translateX(78px)}}
+@keyframes scSwapB{to{transform:translateX(-78px)}}
+@keyframes scClimb{0%{transform:translate(0,0)}100%{transform:translate(140px,-108px)}}
+@keyframes scConf{0%{opacity:0;transform:translateY(0) rotate(0)}30%{opacity:1}100%{opacity:1;transform:translateY(34px) rotate(160deg)}}
+.scene.played .sa,.scene.played .sa path{animation-duration:.01s!important;animation-delay:0s!important}
+@media (prefers-reduced-motion:reduce){.sa,.sa path{animation-duration:.01s!important;animation-delay:0s!important}}
+header .brand i.prog{display:block;font-style:normal;font-size:11px;font-weight:800;color:var(--gold);letter-spacing:.02em;margin-bottom:1px}
+.authwrap .progtag{text-align:center;margin:6px 0 0;font-size:13px;font-weight:800;color:var(--gold)}
+@media (max-width:640px){header .brand i.prog{font-size:10px}}
+.progline{background:var(--gold-soft);border-left:4px solid var(--gold);border-radius:8px;padding:10px 14px}
+@media (max-width:640px){header .brand b+span{display:none}header .brand b{font-size:15px}}
