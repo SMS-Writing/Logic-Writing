@@ -459,6 +459,7 @@ function toolsHTML(){
  return `<div class="toolsrow"><button class="btn s p" onclick="openShelf()">📄 동료 초고 읽기</button><button class="btn s" onclick="go(0)">ⓘ 학습 안내</button><button class="btn s" onclick="viewPortfolio()">📄 학습 기록 보기·PDF</button><button class="btn s" onclick="dlPortfolio()">⬇ 학습 기록 Word(.docx)</button>${!LIVE?`<span class="hint" style="margin-left:6px">체험 데이터</span><button class="btn s" onclick="demoReset('draft')">↺ 작성 중으로</button><button class="btn s" onclick="demoReset('full')">📘 모든 단계 완성본</button>`:''}</div>`;
 }
 async function go(n){
+ {const am=document.getElementById('aimodal');if(am)am.remove()}
  if(bodyPending()){applyText(S.bodyDraft,true);toast('1단계 본문을 저장하고 단락을 나누었습니다.')}
  const un=typedInputs().filter(e=>e.id!=='body');if(un.length&&!confirm('아직 ‘남기기 · 추가 · 보내기’를 누르지 않은 글이 있습니다.\n이동하면 그 글은 지워집니다. 그래도 이동할까요?\n(취소를 누르면 이 화면에 남습니다)'))return;
  if(locked(n))toast(n===5?'AI 단계는 중심 주장·모든 단락의 요지·논증 요소를 완성해야 열립니다.':'먼저 5단계에서 AI에게 질문하세요.');
@@ -812,7 +813,7 @@ const AIRULES=`[규칙]
 - 원문을 못 봤으니 단정하지 말고, 내가 원문에서 확인할 질문 형태로 지적해.
 - 가장 중요한 지적 3가지만, 단락 번호와 함께, 각각 3문장 이내로 써.`;
 function roPrompt(){
- const g=S.paras.length?S.paras.map((p,i)=>`${i+1}. (${p.role||'역할 미선택'}${i>0&&p.rel?' | 앞 단락과: '+p.rel:''}) ${p.gist||'(요지 미작성)'}${p.an&&len(p.an.evidence)?`\n   근거: ${cut(p.an.evidence,60)}`:''}${p.an&&len(p.an.counter)&&!none(p.an.counter)?`\n   반론: ${cut(p.an.counter,60)}`:''}`).join('\n'):'1. (2단계에서 쓴 1단락 요지)\n…';
+ const g=S.paras.length?S.paras.map((p,i)=>`${i+1}. (${p.role||'역할 미선택'}${i>0&&p.rel?' | 앞 단락과: '+p.rel:''}) ${p.gist||'(요지 미작성)'}${p.an&&len(p.an.evidence)?`\n   근거: ${p.an.evidence}`:''}${p.an&&len(p.an.counter)&&!none(p.an.counter)?`\n   반론: ${p.an.counter}`:''}`).join('\n'):'1. (2단계에서 쓴 1단락 요지)\n…';
  const mine=S.outline.filter(x=>len(x)>=5);
  return `아래는 내 소논문형 보고서의 역개요야. 중심 주장과, 각 단락이 실제로 하는 일(역할)·요지·앞 단락과의 관계만 적었어. 글 원문은 주지 않을게.
 
@@ -828,11 +829,11 @@ ${AIRULES}
 ${S.thesis||'(1단계에서 쓴 중심 주장)'}
 
 [역개요]
-${g}${mine.length?`\n\n[내가 먼저 찾은 문제]\n${mine.map(x=>'- '+cut(x,90)).join('\n')}`:''}`;
+${g}${mine.length?`\n\n[내가 먼저 찾은 문제]\n${mine.map(x=>'- '+x).join('\n')}`:''}`;
 }
 function revPrompt(){
  const before=S.paras.map((p,i)=>`${i+1}. ${p.gist||'(요지 미작성)'}`).join('\n')||'(고치기 전 요지)';
- const after=S.rev.length?S.rev.map((r,i)=>`${i+1}. [${r.op}${r.from!==null&&r.from!==undefined?' · 원래 '+(r.from+1)+'단락':' · 새 단락'}] (${r.role||'역할 미정'}) ${r.op==='삭제'?'(삭제)':(r.gist||'(수정 후 요지 미작성)')}${len(r.why)?`\n   바꾼 이유: ${cut(r.why,70)}`:''}`).join('\n'):'(10단계 표에서 수정개요를 먼저 작성하세요)';
+ const after=S.rev.length?S.rev.map((r,i)=>`${i+1}. [${r.op}${r.from!==null&&r.from!==undefined?' · 원래 '+(r.from+1)+'단락':' · 새 단락'}] (${r.role||'역할 미정'}) ${r.op==='삭제'?'(삭제)':(r.gist||'(수정 후 요지 미작성)')}${len(r.why)?`\n   바꾼 이유: ${r.why}`:''}`).join('\n'):'(10단계 표에서 수정개요를 먼저 작성하세요)';
  return `아래는 내 소논문형 보고서의 수정개요야. 고치기 전 단락 요지와, 고친 뒤의 단락 배열·요지·바꾼 이유를 적었어. 글 원문은 주지 않을게.
 
 [요청] 이 수정개요가 고치기 전보다 중심 주장을 더 잘 입증하는지 점검해 줘.
@@ -871,18 +872,40 @@ ${S.paras.map((p,i)=>`${i+1}. ${p.gist||'(요지 미작성)'}`).join('\n')}
 
 [초고 전문]
 ${body||'(초고를 불러오는 중이거나 아직 올라온 초고가 없습니다)'}`}
-const PT={ai5:()=>promptText(UI.pk||0),ro:()=>roPrompt(),rev:()=>revPrompt(),full:()=>fullPrompt()};
+const PEND='\n\n[프롬프트 끝] 위 내용을 모두 받았으면 답해 줘.';
+const PT={ai5:()=>promptText(UI.pk||0)+PEND,ro:()=>roPrompt()+PEND,rev:()=>revPrompt()+PEND,full:()=>fullPrompt()+PEND};
 function aiBar(kind){return `<div class="aibar"><button class="btn p" onclick="openAI('${kind}','chatgpt')">🤖 ChatGPT로 바로 묻기</button><button class="btn" onclick="openAI('${kind}','claude')">Claude 열기</button><button class="btn" onclick="openAI('${kind}','gemini')">Gemini 열기</button><button class="btn" onclick="openAI('${kind}','copy')">📋 복사만</button></div>
- <p class="hint" style="margin-top:6px">ChatGPT는 질문이 채워진 채로 열립니다. Claude·Gemini는 프롬프트가 복사된 채로 열리니 입력창에 붙여 넣으세요. 각자 자기 계정으로 로그인해서 씁니다.</p>`}
+ <p class="hint" style="margin-top:6px">누르면 프롬프트 <b>전체</b>가 복사되고 AI 창이 열립니다. 길면 잘리지 않도록 입력칸에 <b>붙여 넣기</b>로 보냅니다(짧으면 ChatGPT는 미리 채워짐). 붙여 넣은 뒤 맨 끝 <b>‘[프롬프트 끝]’</b>이 보이는지 확인하세요. 각자 자기 계정으로 로그인해서 씁니다.</p>`}
 function copyText(t){try{if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).catch(()=>fallbackCopy(t));return}}catch(e){}fallbackCopy(t)}
-function fallbackCopy(t){const a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.select();try{document.execCommand('copy')}catch(e){}a.remove()}
-function openAI(kind,which){const t=PT[kind]();copyText(t);
- if(which==='copy')return toast('프롬프트를 복사했습니다. AI 대화창에 붙여 넣으세요.');
- if(which==='chatgpt'){const u='https://chatgpt.com/?q='+encodeURIComponent(t);
-  if(u.length<=12000){window.open(u,'_blank','noopener');return toast('ChatGPT가 질문이 채워진 채로 열립니다. 안 채워져 있으면 붙여 넣으세요(복사해 두었습니다).')}
-  window.open('https://chatgpt.com/','_blank','noopener');return toast('프롬프트가 길어 복사해 두었습니다. 열린 ChatGPT에 붙여 넣으세요.')}
- window.open(which==='claude'?'https://claude.ai/new':'https://gemini.google.com/app','_blank','noopener');
- toast((which==='claude'?'Claude':'Gemini')+'를 열었습니다. 복사해 둔 프롬프트를 입력창에 붙여 넣으세요.')}
+function fallbackCopy(t){const a=document.createElement('textarea');a.value=t;a.setAttribute('readonly','');a.style.position='fixed';a.style.top='0';a.style.opacity='0';document.body.appendChild(a);a.focus();a.select();a.setSelectionRange(0,t.length);let ok=false;try{ok=document.execCommand('copy')}catch(e){}a.remove();return ok}
+// 복사 성공 여부를 돌려줌 (클릭한 그 순간에 불러야 브라우저가 허락함)
+async function copyFull(t){try{if(navigator.clipboard&&navigator.clipboard.writeText&&window.isSecureContext){await navigator.clipboard.writeText(t);return true}}catch(e){}return fallbackCopy(t)}
+const AIURL={chatgpt:'https://chatgpt.com/',claude:'https://claude.ai/new',gemini:'https://gemini.google.com/app'};
+const AINAME={chatgpt:'ChatGPT',claude:'Claude',gemini:'Gemini'};
+const QMAX=3500; // 주소에 실어 보낼 수 있는 안전한 길이. 넘으면 잘리므로 붙여 넣기로 보냄
+let AIT='';
+async function openAI(kind,which){
+ if(kind==='full'){const d=draftsOf(ME.id)[0];if(d&&DBODY[d.id]===undefined){aiModal('','',which,false,true);await draftBody(d.id)}}
+ const t=PT[kind]();AIT=t;
+ const w=which!=='copy'?window.open('about:blank','_blank'):null; // 팝업 차단을 피하려고 먼저 창을 엶
+ const ok=await copyFull(t);
+ let pre=false;
+ if(w){let u=AIURL[which];if(which==='chatgpt'&&encodeURIComponent(t).length<=QMAX){u+='?q='+encodeURIComponent(t);pre=true}
+  try{w.opener=null;w.location.href=u}catch(e){window.open(u,'_blank','noopener')}}
+ aiModal(t,kind,which,ok,false,pre,!!w||which==='copy')}
+function aiModal(t,kind,which,ok,loading,pre,opened){let m=document.getElementById('aimodal');
+ if(!m){m=document.createElement('div');m.id='aimodal';m.onclick=e=>{if(e.target===m)m.remove()};document.body.appendChild(m)}
+ if(loading){m.innerHTML='<div class="aim"><p>초고 전문을 불러오는 중입니다…</p></div>';return}
+ const name=AINAME[which]||'AI',lines=t.split('\n').length;
+ m.innerHTML=`<div class="aim" role="dialog" aria-label="AI에 보낼 프롬프트">
+ <div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">🤖 ${which==='copy'?'프롬프트 복사':name+'에 보내기'}</h3><button class="btn s" onclick="document.getElementById('aimodal').remove()">닫기 ✕</button></div>
+ <div class="notice ${ok?'g':'w'}" style="margin:10px 0">${ok?'✅ <b>프롬프트 전체를 복사했습니다.</b>':'⚠ <b>자동 복사가 안 됐습니다.</b> 아래 <b>📋 전체 복사</b>를 누르거나, 상자를 길게 눌러 <b>전체 선택 → 복사</b>하세요.'}
+ ${which==='copy'?'<br>AI 대화창 입력칸에 붙여 넣으세요.':pre?`<br>${name} 입력칸에 질문이 채워져 있습니다. <b>맨 끝에 ‘[프롬프트 끝]’이 보이는지</b> 확인하고 보내세요. 안 보이면 입력칸을 비우고 붙여 넣으세요.`:`<br>${opened?`새 창으로 열린 <b>${name}</b>`:`<b>${name}</b>(<a href="${AIURL[which]}" target="_blank" rel="noopener">여기를 눌러 열기</a>)`} 입력칸을 누르고 <b>붙여 넣기</b>(PC: Ctrl+V, 휴대폰: 길게 눌러 붙여넣기) 하세요.`}</div>
+ <ol class="aisteps"><li>붙여 넣은 뒤 <b>맨 끝 줄 ‘[프롬프트 끝]’까지 들어갔는지</b> 확인합니다. (전체 ${t.length.toLocaleString()}자 · ${lines}줄)</li><li>휴대폰에서 ChatGPT 앱이 열리면 질문이 비어 있을 수 있습니다. 그때도 붙여 넣으면 됩니다.</li><li>AI 답을 읽은 뒤 이 창을 닫고, 아래 칸에 <b>내 말로</b> 정리하세요.</li></ol>
+ <textarea class="t aimt" readonly rows="9" onfocus="this.select()">${esc(t)}</textarea>
+ <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap"><button class="btn p" onclick="aiRecopy(this)">📋 전체 복사</button>${which!=='copy'?`<a class="btn" href="${AIURL[which]}" target="_blank" rel="noopener">${name} 다시 열기</a>`:''}</div></div>`;
+ const ta=m.querySelector('.aimt');if(ta)ta.scrollTop=0}
+async function aiRecopy(b){const ok=await copyFull(AIT);if(!ok){const ta=document.querySelector('#aimodal .aimt');if(ta){ta.focus();ta.select();ta.setSelectionRange(0,ta.value.length)}}b.textContent=ok?'✅ 복사했습니다':'선택했습니다 → 복사하세요';setTimeout(()=>b.textContent='📋 전체 복사',2500)}
 function aiCard(kind,title,intro,field,label){
  return `<div class="card aicard"><h3>${title} <span class="hint" style="font-weight:600">(선택)</span></h3>${intro}
  <details class="aipv"><summary>보낼 프롬프트 미리 보기</summary><div class="payload">${esc(PT[kind]())}</div></details>
@@ -1319,13 +1342,25 @@ function drGet(){
 function setDrResp(id,k,f,v){const r=MYDR.received.find(x=>x.id===id);r.resp=r.resp||{};r.resp[k]=Object.assign({verdict:'',plan:''},r.resp[k]||{});r.resp[k][f]=v;
  const send=async()=>{const x=await db.from('draft_reviews').update({resp:r.resp}).eq('id',id);if(x.error)toast('저장 실패: '+x.error.message);else flashSaved()};
  if(f==='verdict'){send();render()}else{later('drr'+id,send);renderNav()}}
+// 교수자용: 제출 여부와 상관없이 검토 전체를 그대로 보여 줌
+function drFullHTML(r){const a=r.answers||{},s=r.summary||{},sub=!!s.submitted,RL={good:'잘됨',fix:'보완 필요',na:'해당 없음'};
+ const nAns=drQs().filter(([id])=>a[id]&&a[id].r).length,nAll=drQs().length,mc=(a.memos||[]).length;
+ const txt=v=>len(v)?esc(v).replace(/\n/g,'<br>'):'<span class="hint">(비어 있음)</span>';
+ return `<div class="card drfull ${sub?'':'draft'}"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><span><b>${esc(nameOf(r.reviewer))}</b> → <b>${esc(nameOf(r.author))}</b>의 초고</span>
+  <span class="hint"><span class="badge ${sub?'ok':'wip'}">${sub?'제출 '+esc(fmt(s.submitted_at)):'작성 중 (미제출)'}</span> · 점검 질문 ${nAns}/${nAll} · 메모 ${mc} · 마지막 저장 ${esc(fmt(r.updated_at||r.created_at))}</span></div>
+  <div class="ex" style="margin:8px 0">${DRS.filter(([k])=>!AREAS.some(x=>x.k===k)).map(([k,l])=>`<div><b>${esc(l.split(' —')[0])}</b><br>${txt(s[k])}</div>`).join('')}</div>
+  ${AREAS.map(ar=>{const x=r.resp&&r.resp[ar.k],ms=drMemos(r,ar.k);return `<div class="fbbox area-${ar.k}"><h4 style="margin:0 0 6px">${ar.t}</h4>
+   <table class="tb drq"><tr><th>점검 질문</th><th>답</th><th>설명</th></tr>${ar.qs.map(([id,qq])=>{const v=a[id]||{};return `<tr><td>${esc(qq)}</td><td class="r-${v.r||'none'}">${v.r?RL[v.r]||esc(v.r):'<span class="hint">미응답</span>'}</td><td>${len(v.n)?esc(v.n):''}</td></tr>`}).join('')}</table>
+   ${ms.length?`<div class="hint" style="font-weight:700;margin-top:6px">위치 메모</div>${ms.map(m=>`<div class="dmemo"><b>${esc(m.where||'위치 미지정')}</b> ${esc(m.body)}</div>`).join('')}`:(ar.memo?'<div class="hint" style="margin-top:6px">위치 메모 없음</div>':'')}
+   <div style="margin:8px 0 4px"><b style="font-size:13px">수정 방향 제안</b><br>${txt(s[ar.k])}</div>
+   ${x&&x.verdict?`<div class="hint"><b>글쓴이 답변</b> [${esc(x.verdict)}] ${esc(x.plan)}</div>`:''}</div>`}).join('')}</div>`}
 function teacherDR(uid){
  const recv=(TD.dr||[]).filter(r=>r.author===uid),given=(TD.dr||[]).filter(r=>r.reviewer===uid);
- const box=r=>`<div class="card">${r.summary&&r.summary.submitted?drSummaryHTML(r)+AREAS.map(ar=>{const x=r.resp&&r.resp[ar.k];return `<div class="fbbox area-${ar.k}"><h4 style="margin:0 0 4px">${ar.t}</h4>${drAreaHTML(r,ar)}${x&&x.verdict?`<div class="hint"><b>글쓴이 답변</b> [${esc(x.verdict)}] ${esc(x.plan)}</div>`:''}</div>`}).join(''):`<p class="hint">${esc(nameOf(r.reviewer))} → ${esc(nameOf(r.author))}: 작성 중(미제출)</p>`}</div>`;
+ const box=r=>drFullHTML(r);
  return `<h3>받은 초고 상세 검토 (${recv.length})</h3>${recv.map(box).join('')||'<p class="hint">없음</p>'}<h3>이 학생이 한 초고 상세 검토 (${given.length})</h3>${given.map(box).join('')||'<p class="hint">없음</p>'}`;
 }
-function drDoc(r){const s=r.summary||{};return `<p><b>검토자: ${esc(nameOf(r.reviewer))}</b><br>읽은 중심 주장: ${esc(s.thesis)}<br>가장 잘된 점: ${esc(s.best)}<br>가장 먼저 고칠 점: ${esc(s.first)}</p>`+
- `<table><tr><th>영역</th><th>보완 필요 점검 · 메모</th><th>수정 방향 제안</th><th>글쓴이 답변</th></tr>${AREAS.map(ar=>{const a=r.answers||{},x=r.resp&&r.resp[ar.k];const items=[...ar.qs.filter(([id])=>a[id]&&a[id].r==='fix').map(([id,qq])=>`· ${esc(qq)} → ${esc(a[id].n)}`),...drMemos(r,ar.k).map(m=>`· [${esc(m.where||'위치')}] ${esc(m.body)}`)].join('<br>');return `<tr><td>${ar.t}</td><td>${items}</td><td>${esc(s[ar.k])}</td><td>${x&&x.verdict?`[${esc(x.verdict)}] ${esc(x.plan)}`:''}</td></tr>`}).join('')}</table>`}
+function drDoc(r){const s=r.summary||{},a=r.answers||{},RL={good:'잘됨',fix:'보완 필요',na:'해당 없음'};return `<p><b>검토자: ${esc(nameOf(r.reviewer))}</b> (${s.submitted?'제출 '+esc(fmt(s.submitted_at)):'작성 중 · 미제출'})<br>읽은 중심 주장: ${esc(s.thesis)}<br>가장 잘된 점: ${esc(s.best)}<br>가장 먼저 고칠 점: ${esc(s.first)}</p>`+
+ `<table><tr><th>영역</th><th>점검 질문 · 메모</th><th>수정 방향 제안</th><th>글쓴이 답변</th></tr>${AREAS.map(ar=>{const x=r.resp&&r.resp[ar.k];const items=[...ar.qs.map(([id,qq])=>{const v=a[id]||{};return `· ${esc(qq)} → ${v.r?RL[v.r]||esc(v.r):'미응답'}${len(v.n)?' ('+esc(v.n)+')':''}`}),...drMemos(r,ar.k).map(m=>`· [${esc(m.where||'위치')}] ${esc(m.body)}`)].join('<br>');return `<tr><td>${ar.t}</td><td>${items}</td><td>${esc(s[ar.k])}</td><td>${x&&x.verdict?`[${esc(x.verdict)}] ${esc(x.plan)}`:''}</td></tr>`}).join('')}</table>`}
 
 /* ================= 10. 수정개요 ================= */
 function applyItems(){
@@ -1543,7 +1578,7 @@ function appliedOf(kind,id,authorId){const pr=TD.projects.find(p=>p.owner===auth
 function givenBy(uid){const out=[];
  TD.comments.filter(c=>c.author===uid&&!c.auto).forEach(c=>{const pr=TD.projects.find(p=>p.id===c.project);if(pr)out.push({kind:'memo',id:c.id,author:pr.owner,text:(c.p>=0?(c.p+1)+'단락 · ':'')+c.tag+' · '+c.body})});
  TD.feedback.filter(f=>f.reviewer===uid).forEach(f=>{const pr=TD.projects.find(p=>p.id===f.project);if(pr)out.push({kind:'feedback',id:f.id,author:pr.owner,text:'잘된 점: '+f.good+' / 보완: '+f.need})});
- TD.dr.filter(r=>r.reviewer===uid&&r.summary&&r.summary.submitted).forEach(r=>out.push({kind:'draft',id:r.id,author:r.author,text:'우선 과제: '+(r.summary.first||'')+' · 메모 '+((r.answers&&r.answers.memos)||[]).length+'개'}));
+ TD.dr.filter(r=>r.reviewer===uid).forEach(r=>{const sm=r.summary||{};out.push({kind:'draft',id:r.id,author:r.author,text:(sm.submitted?'':'[작성 중 · 미제출] ')+'가장 먼저 고칠 점: '+(sm.first||'(비어 있음)')+' · 메모 '+((r.answers&&r.answers.memos)||[]).length+'개'})});
  return out}
 const isEndorsed=(k,t)=>(TD&&TD.endorse||[]).some(e=>e.kind===k&&e.target===String(t));
 async function endorseToggle(kind,target,reviewer){
@@ -1680,7 +1715,7 @@ function teacherRates(uid){
  <div class="card"><h3>이 학생이 준 피드백 · 반영 여부 · 추천</h3><p class="hint">글쓴이가 10단계 수정개요에 반영했으면 ‘반영됨’이 붙습니다. 좋은 피드백은 👍 추천하면 학생 화면(준 사람·받은 사람)에 ‘교수자 추천’ 배지가 보입니다. 다음 수업에서 모범 사례로 보여 주기 좋습니다.</p>
   ${(()=>{const gv=givenBy(uid);if(!gv.length)return '<p class="hint">아직 준 피드백이 없습니다.</p>';
    return gv.map(x=>{const rt=TD.rt.find(r=>r.kind===x.kind&&(x.kind==='memo'?r.target===uid&&r.rater===x.author:r.target===String(x.id))),ap=appliedOf(x.kind,x.id,x.author),en=isEndorsed(x.kind,x.id);
-    return `<div class="givenrow"><div><span class="badge">${RKIND[x.kind]}</span> <b>→ ${esc(nameOf(x.author))}</b> ${rt?`<span class="pill">도움 ${rt.score}점</span>`:''} ${ap?'<span class="pill ok">✓ 반영됨</span>':''}<div class="ref">${esc(cut(x.text,140))}</div></div>
+    return `<div class="givenrow"><div><span class="badge">${RKIND[x.kind]}</span> <b>→ ${esc(nameOf(x.author))}</b> ${rt?`<span class="pill">도움 ${rt.score}점</span>`:''} ${ap?'<span class="pill ok">✓ 반영됨</span>':''}<div class="ref">${esc(x.text).replace(/\n/g,'<br>')}</div>${x.kind==='draft'?(()=>{const r=TD.dr.find(d=>d.id===x.id);return r?`<details class="drmore"><summary>검토 전문 보기</summary>${drFullHTML(r)}</details>`:''})():''}</div>
     ${TD.endorse===null?'':`<button class="btn s ${en?'p':''}" onclick="endorseToggle('${x.kind}','${x.id}','${uid}')">${en?'👍 추천함':'👍 추천'}</button>`}</div>`}).join('')})()}</div>
  <div class="card"><h3>이 학생의 피드백이 받은 평가</h3>${tb(got,'평가한 학생')}</div>
  <div class="card"><h3>이 학생이 동료 피드백에 준 평가</h3>${tb(gave,'평가받은 동료')}</div>`;

@@ -596,3 +596,12 @@ header .brand i.prog{display:block;font-style:normal;font-size:11px;font-weight:
 .drmiss.flash{animation:drFlash 1.2s}@keyframes drFlash{0%,100%{box-shadow:none}30%{box-shadow:0 0 0 4px #f0a83a88}}
 #savewarn{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:9999;background:#fff4e5;border:2px solid #e39b2f;color:#6b3d00;border-radius:12px;padding:10px 16px;font-size:14.5px;box-shadow:0 6px 24px rgba(0,0,0,.18);max-width:min(92vw,640px);line-height:1.5}
 #savewarn .btn{margin-left:6px}
+.drfull.draft{border-style:dashed;background:#fffdf7}
+.badge.ok{background:#e3f5ea;color:#1f7a4c}.badge.wip{background:#fff1d6;color:#8a5a00}
+.tb.drq td:nth-child(2){white-space:nowrap;font-weight:700}.tb.drq .r-good{color:#1f7a4c}.tb.drq .r-fix{color:#b05a00}.tb.drq .r-none{color:#999}
+details.drmore{margin-top:6px}details.drmore>summary{cursor:pointer;color:var(--accent);font-weight:700;font-size:14px}
+#aimodal{position:fixed;inset:0;background:rgba(15,25,45,.45);z-index:9998;display:flex;align-items:center;justify-content:center;padding:12px}
+#aimodal .aim{background:#fff;border-radius:16px;max-width:720px;width:100%;max-height:92vh;overflow:auto;padding:18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+#aimodal .aimt{font-size:13px;font-family:ui-monospace,Menlo,monospace;background:#f6f8fc}
+#aimodal .aisteps{margin:6px 0 10px 18px;padding:0;font-size:14px;line-height:1.6}
+.notice.g{background:#eefaf3;border-color:#9fd4b6;color:#1d5a3a}
